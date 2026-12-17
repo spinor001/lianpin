@@ -1,3 +1,4 @@
+#include "lexicon.h"
 #include <libime/pinyin/pinyindictionary.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
@@ -7,12 +8,17 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <fcitx/candidatelist.h>
+#include <fcitx-utils/standardpath.h>
+#include <fcitx-utils/event.h>
 #include <libime/pinyin/pinyinime.h>
 #include <libime/pinyin/pinyincontext.h>
 #include <libime/core/prediction.h>
 #include <map>
 #include <algorithm>
 #include <functional>
+#include <filesystem>
+#include <optional>
+#include <unordered_set>
 using namespace fcitx;
 using namespace libime;
 using Words = std::vector<std::string>;
@@ -20,8 +26,43 @@ using Words = std::vector<std::string>;
 struct Composition : InputContextProperty {
     explicit Composition(PinyinIME *ime): py(ime) {}
     PinyinContext py;
+    fcitx::InputBuffer literal{InputBufferOption::AsciiOnly};
     Words hints;
-    void clear() { py.clear(); hints.clear(); }
+    bool empty() const { return py.empty() && literal.empty(); }
+    const std::string &raw() const {
+        return literal.empty() ? py.userInput() : literal.userInput();
+    }
+    std::string verbatim() const {
+        return py.selectedSentence() + raw().substr(py.selectedLength());
+    }
+    void clear() { py.clear(); literal.clear(); hints.clear(); }
+    void type(char ch) {
+        hints.clear();
+        if (literal.empty() && ((ch >= 'a' && ch <= 'z') || ch == '\'')) {
+            py.type(uint32_t(ch));
+            return;
+        }
+        if (literal.empty()) {
+            literal.type(py.userInput());
+            literal.setCursor(py.cursor());
+            py.clear();
+        }
+        literal.type(uint32_t(ch));
+    }
+    void backspace() {
+        if (literal.empty()) {
+            if (py.cursor() > py.selectedLength()) py.backspace();
+            else if (py.selectedLength()) py.cancel();
+            return;
+        }
+        literal.backspace();
+        // Editing ros2 back to ros should restore the regular pinyin candidates.
+        if (!literal.empty() && literal.userInput().find_first_not_of("abcdefghijklmnopqrstuvwxyz'") == std::string::npos) {
+            py.type(literal.userInput());
+            py.setCursor(literal.cursor());
+            literal.clear();
+        }
+    }
 };
 
 class Choice : public CandidateWord {
@@ -39,7 +80,33 @@ class Lianpin : public InputMethodEngine {
     PinyinIME ime{std::make_unique<PinyinDictionary>(),
                   std::make_unique<UserLanguageModel>("/usr/lib/x86_64-linux-gnu/libime/zh_CN.lm")};
     Prediction next;
+    std::unique_ptr<lianpin::Lexicon> lexicon;
+    std::unique_ptr<EventSourceTime> saveTimer;
     FactoryFor<Composition> states{[this](InputContext &){return new Composition(&ime);}};
+    // Keep the system and learned dictionaries separate from the optional one.
+    const size_t extraIndex = ime.dict()->dictSize();
+    const std::string extraPath = StandardPath::global().userDirectory(
+        StandardPath::Type::Data) + "/lianpin/extra.dict";
+    std::optional<std::filesystem::file_time_type> extraTime;
+
+    void refreshDictionary() {
+        std::error_code error;
+        const auto modified = std::filesystem::last_write_time(extraPath, error);
+        if (error) {
+            if (error == std::errc::no_such_file_or_directory && extraTime) {
+                ime.dict()->clear(extraIndex);
+                extraTime.reset();
+            }
+            return;
+        }
+        if (extraTime == modified) return;
+        try {
+            ime.dict()->load(extraIndex, extraPath.c_str(), PinyinDictFormat::Binary);
+            extraTime = modified;
+        } catch (const std::exception &ex) {
+            FCITX_WARN() << "Lianpin: cannot load optional dictionary: " << ex.what();
+        }
+    }
     Words predict(const Words &words, const std::string &text) {
         static const std::map<std::string, Words> common{
             {"你好",{"世界","吗","朋友","呀"}},{"中国",{"人民","银行","移动","科学院"}},
@@ -60,142 +127,227 @@ class Lianpin : public InputMethodEngine {
         }
         return out;
     }
+    static bool sensitive(InputContext *ic) {
+        return ic->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive);
+    }
+
+    // All candidate paths use the displayed order, including mouse selection
+    // and punctuation. A native candidate can complete just part of the input.
+    void commit(InputContext *ic, const std::string &text, const Words &words,
+                bool remember, const std::string &suffix = {}) {
+        auto &s = *ic->propertyFor(&states);
+        if (sensitive(ic)) {
+            s.clear();
+            draw(ic);
+            return;
+        }
+        if (remember && lexicon->learn(s.raw(), text) && !saveTimer->isEnabled()) {
+            saveTimer->setNextInterval(1500000);
+            saveTimer->setOneShot();
+        }
+        s.clear();
+        if (suffix.empty() && !words.empty()) s.hints = predict(words, text);
+        ic->commitString(text + suffix);
+        draw(ic);
+    }
+
+    void chooseNative(InputContext *ic, size_t i, const std::string &suffix = {}) {
+        auto &p = ic->propertyFor(&states)->py;
+        if (sensitive(ic) || i >= p.candidates().size()) return;
+        p.select(i);
+        if (!p.selected()) {
+            draw(ic);
+            return;
+        }
+        auto words = p.selectedWords();
+        auto text = p.selectedSentence();
+        p.learn();
+        commit(ic, text, words, true, suffix);
+    }
+
     void draw(InputContext *ic) {
-        auto &s=*ic->propertyFor(&states);
-        auto &panel=ic->inputPanel();
+        auto &s = *ic->propertyFor(&states);
+        auto &panel = ic->inputPanel();
         panel.reset();
-        auto list=std::make_unique<CommonCandidateList>();
+        auto list = std::make_unique<CommonCandidateList>();
         list->setPageSize(7);
         list->setLabels({"1. ","2. ","3. ","4. ","5. ","6. ","7. "});
         list->setLayoutHint(CandidateLayoutHint::Horizontal);
         list->setCursorPositionAfterPaging(CursorPositionAfterPaging::ResetToFirst);
-        if(!s.py.empty()) {
-            auto [line,pos]=s.py.preeditWithCursor();
-            Text pre(line);
-            pre.setCursor(pos);
-            panel.setPreedit(pre);
-            for(size_t i=0;i<s.py.candidates().size() && i<140;i++)
-                list->append<Choice>(s.py.candidates()[i].toString(),
-                    [this,i](InputContext *c){choose(c,i,false);});
-        } else if(!s.hints.empty()) {
+        if (!s.empty()) {
+            if (!s.literal.empty()) {
+                Text pre(s.raw());
+                pre.setCursor(s.literal.cursor());
+                panel.setPreedit(pre);
+            } else {
+                auto [line,pos] = s.py.preeditWithCursor();
+                Text pre(line);
+                pre.setCursor(pos);
+                panel.setPreedit(pre);
+            }
+            std::unordered_set<std::string> seen;
+            auto direct = [&](const std::string &word, bool remember) {
+                if (!seen.insert(word).second) return;
+                list->append<Choice>(word, [this,word,remember](InputContext *c) {
+                    commit(c, word, {word}, remember);
+                });
+            };
+            const auto suggestions = s.py.selectedLength() ? lianpin::Suggestions{}
+                                                            : lexicon->suggest(s.raw());
+            for (const auto &word : suggestions.preferred) direct(word, true);
+            if (!s.literal.empty()) direct(s.raw(), false);
+            const auto &native = s.py.candidates();
+            for (size_t i = 0; i < native.size() && i < 140; ++i) {
+                auto word = native[i].toString();
+                if (seen.insert(word).second)
+                    list->append<Choice>(word, [this,i](InputContext *c){ chooseNative(c,i); });
+                if (i == 0 && !suggestions.correction.empty() && word != suggestions.correction) {
+                    direct(suggestions.correction, true);
+                    panel.setAuxUp(Text("纠错候选：" + suggestions.correction));
+                }
+            }
+            if (native.empty() && !suggestions.correction.empty())
+                direct(suggestions.correction, true);
+        } else if (!s.hints.empty()) {
             panel.setAuxUp(Text("联想"));
-            for(size_t i=0;i<s.hints.size();i++)
-                list->append<Choice>(s.hints[i],[this,i](InputContext *c){choose(c,i,true);});
+            for (const auto &word : s.hints)
+                list->append<Choice>(word, [this,word](InputContext *c) {
+                    commit(c, word, {word}, false);
+                });
         }
-        if(list->size()) {
+        if (list->size()) {
             list->setGlobalCursorIndex(0);
             panel.setCandidateList(std::move(list));
         }
         ic->updatePreedit();
         ic->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
-    void choose(InputContext *ic,size_t i,bool hint) {
-        auto &s=*ic->propertyFor(&states);
-        std::string text;
-        Words words;
-        if(hint) {
-            if(i>=s.hints.size()) return;
-            text=s.hints[i]; words={text};
-        } else {
-            if(i>=s.py.candidates().size()) return;
-            s.py.select(i);
-            if(!s.py.selected()) {draw(ic);return;}
-            words=s.py.selectedWords();
-            text=s.py.selectedSentence();
-            s.py.learn();
+
+    void punctuate(InputContext *ic, const std::string &mark) {
+        auto &s = *ic->propertyFor(&states);
+        if (!s.empty() && !s.py.selectedLength()) {
+            auto options = lexicon->suggest(s.raw());
+            if (!options.preferred.empty()) {
+                commit(ic, options.preferred.front(), {}, true, mark);
+                return;
+            }
         }
-        s.clear();
-        if(!words.empty()) s.hints=predict(words,text);
-        ic->commitString(text);
-        draw(ic);
+        if (!s.py.candidates().empty()) chooseNative(ic, 0, mark);
+        else commit(ic, s.verbatim(), {}, false, mark);
     }
 public:
     explicit Lianpin(Instance *instance) {
         ime.dict()->load(0,"/usr/share/libime/sc.dict",PinyinDictFormat::Binary);
+        ime.dict()->addEmptyDict();
+        ime.dict()->setFlags(extraIndex, PinyinDictFlag::FullMatch);
         ime.setFuzzyFlags(PinyinFuzzyFlags(PinyinFuzzyFlag::Inner) | PinyinFuzzyFlag::PartialFinal |
                           PinyinFuzzyFlag::NG_GN | PinyinFuzzyFlag::VE_UE);
         ime.setNBest(3);
         next.setUserLanguageModel(ime.model());
+        lexicon = std::make_unique<lianpin::Lexicon>(ime);
+        saveTimer = instance->eventLoop().addTimeEvent(CLOCK_MONOTONIC, 0, 0,
+            [this](EventSourceTime *, uint64_t) { save(); return true; });
+        saveTimer->setEnabled(false);
         instance->inputContextManager().registerProperty("lianpin-state",&states);
     }
-    void reset(const InputMethodEntry &,InputContextEvent &e) override {
+    ~Lianpin() override { save(); }
+    void save() override { lexicon->save(); }
+    void activate(const InputMethodEntry &, InputContextEvent &) override {
+        refreshDictionary();
+        lexicon->refreshPhrases();
+    }
+    void reset(const InputMethodEntry &, InputContextEvent &e) override {
         auto ic=e.inputContext();
         ic->propertyFor(&states)->clear();
         draw(ic);
     }
-    void keyEvent(const InputMethodEntry &,KeyEvent &e) override {
-        auto ic=e.inputContext();
-        auto k=e.key();
-        if(e.isRelease() || k.isModifier()) return;
-        auto &s=*ic->propertyFor(&states);
-        auto &p=s.py;
-        if(ic->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive)) {
-            if(!p.empty() || !s.hints.empty()) {s.clear();draw(ic);}
+    void keyEvent(const InputMethodEntry &, KeyEvent &e) override {
+        auto ic = e.inputContext();
+        auto k = e.key();
+        if (e.isRelease() || k.isModifier()) return;
+        auto &s = *ic->propertyFor(&states);
+        auto &p = s.py;
+        if (sensitive(ic)) {
+            if (!s.empty() || !s.hints.empty()) { s.clear(); draw(ic); }
             return;
         }
-        auto cl=ic->inputPanel().candidateList();
-        auto sym=k.sym();
-        if(k.states().testAny(KeyState::Ctrl) || k.states().testAny(KeyState::Alt) || k.states().testAny(KeyState::Super)) {
-            if(!s.hints.empty()){s.clear();draw(ic);}
+        auto cl = ic->inputPanel().candidateList();
+        auto sym = k.sym();
+        if (k.states().testAny(KeyState::Ctrl) || k.states().testAny(KeyState::Alt) ||
+            k.states().testAny(KeyState::Super)) {
+            if (!s.hints.empty()) { s.clear(); draw(ic); }
             return;
         }
-        if (k.check(FcitxKey_space) && !p.empty() && !cl) {
-            ic->commitString(p.selectedSentence()+p.userInput().substr(p.selectedLength()));
-            s.clear();
-        } else if(k.isLAZ() || (k.check(FcitxKey_apostrophe) && !p.empty())){
-            s.hints.clear();
-            if(p.size()>=96) {
-                ic->commitString(p.selectedSentence()+p.userInput().substr(p.selectedLength()));
+        auto &buffer = s.literal.empty() ? static_cast<fcitx::InputBuffer &>(p) : s.literal;
+        const bool letter = k.isLAZ() || k.isUAZ();
+        const bool suffix = !s.empty() && !p.selectedLength() && buffer.cursor() == buffer.size()
+            && ((sym >= FcitxKey_0 && sym <= FcitxKey_9) || sym == FcitxKey_plus)
+            && lexicon->acceptsSuffix(s.raw(), char(sym));
+        if (letter || suffix || (k.check(FcitxKey_apostrophe) && !s.empty())) {
+            if (s.empty()) lexicon->refreshPhrases();
+            if (buffer.size() >= 96 || (k.isUAZ() && p.selectedLength())) {
+                ic->commitString(s.verbatim());
                 s.clear();
             }
-            p.type(uint32_t(sym));
-        } else if(cl && sym>=FcitxKey_1 && sym<=FcitxKey_7) {
-            int index=sym-FcitxKey_1;
-            if(index<cl->size()) {e.filterAndAccept();cl->candidate(index).select(ic);return;}
-            if(p.empty()){s.clear();draw(ic);return;}
-        } else if(cl && (k.check(FcitxKey_Tab)||k.check(FcitxKey_Down)||k.check(FcitxKey_Up))){
-            auto cursor=cl->toCursorMovable();
-            if(sym==FcitxKey_Up)cursor->prevCandidate();else cursor->nextCandidate();
-            e.filterAndAccept();ic->updateUserInterface(UserInterfaceComponent::InputPanel);return;
-        } else if(!p.empty() && cl && (k.check(FcitxKey_equal)||k.check(FcitxKey_minus)||
-                  k.check(FcitxKey_Page_Up)||k.check(FcitxKey_Page_Down))){
-            auto pages=cl->toPageable();
-            if(sym==FcitxKey_equal||sym==FcitxKey_Page_Down){if(pages->hasNext()) pages->next();}
-            else if(pages->hasPrev())pages->prev();
-            e.filterAndAccept();ic->updateUserInterface(UserInterfaceComponent::InputPanel);return;
-        } else if(cl && (k.check(FcitxKey_space) || (p.empty() && k.check(FcitxKey_Return) && cl->cursorIndex()>0))){
-            if(!p.empty() || cl->cursorIndex()>0) {
-                e.filterAndAccept(); cl->candidate(std::max(0,cl->cursorIndex())).select(ic);return;
+            s.type(char(sym));
+        } else if (cl && sym >= FcitxKey_1 && sym <= FcitxKey_7) {
+            int index = sym - FcitxKey_1;
+            if (index < cl->size()) {
+                e.filterAndAccept();
+                cl->candidate(index).select(ic);
+                return;
             }
-            s.clear();draw(ic);return;
-        } else if(k.check(FcitxKey_Escape) && (!p.empty() || !s.hints.empty()))s.clear();
-        else if(!p.empty() && k.check(FcitxKey_BackSpace)){
-            if(p.cursor()>p.selectedLength()) p.backspace(); else if(p.selectedLength()) p.cancel();
-        } else if(!p.empty() && k.check(FcitxKey_Left)){
-            if(p.cursor()>p.selectedLength())p.setCursor(p.cursor()-1);
-        } else if(!p.empty() && k.check(FcitxKey_Right)){
-            if(p.cursor()<p.size())p.setCursor(p.cursor()+1);
-        } else if(!p.empty() && (k.check(FcitxKey_Return)||k.check(FcitxKey_KP_Enter))){
-            ic->commitString(p.selectedSentence()+p.userInput().substr(p.selectedLength()));
+            if (s.empty()) { s.clear(); draw(ic); return; }
+        } else if (cl && (k.check(FcitxKey_Tab) || k.check(FcitxKey_Down) || k.check(FcitxKey_Up))) {
+            auto cursor = cl->toCursorMovable();
+            if (sym == FcitxKey_Up) cursor->prevCandidate();
+            else cursor->nextCandidate();
+            e.filterAndAccept();
+            ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+            return;
+        } else if (!s.empty() && cl && (k.check(FcitxKey_equal) || k.check(FcitxKey_minus) ||
+                   k.check(FcitxKey_Page_Up) || k.check(FcitxKey_Page_Down))) {
+            auto pages = cl->toPageable();
+            if (sym == FcitxKey_equal || sym == FcitxKey_Page_Down) {
+                if (pages->hasNext()) pages->next();
+            } else if (pages->hasPrev()) pages->prev();
+            e.filterAndAccept();
+            ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+            return;
+        } else if (cl && (k.check(FcitxKey_space) ||
+                          (s.empty() && k.check(FcitxKey_Return) && cl->cursorIndex() > 0))) {
+            if (!s.empty() || cl->cursorIndex() > 0) {
+                e.filterAndAccept();
+                cl->candidate(std::max(0,cl->cursorIndex())).select(ic);
+                return;
+            }
+            s.clear();
+            draw(ic);
+            return;
+        } else if (k.check(FcitxKey_Escape) && (!s.empty() || !s.hints.empty())) {
+            s.clear();
+        } else if (!s.empty() && k.check(FcitxKey_BackSpace)) {
+            s.backspace();
+        } else if (!s.empty() && k.check(FcitxKey_Left)) {
+            if (buffer.cursor() > p.selectedLength()) buffer.setCursor(buffer.cursor()-1);
+        } else if (!s.empty() && k.check(FcitxKey_Right)) {
+            if (buffer.cursor() < buffer.size()) buffer.setCursor(buffer.cursor()+1);
+        } else if (!s.empty() && (k.check(FcitxKey_Return) || k.check(FcitxKey_KP_Enter) ||
+                                  k.check(FcitxKey_space))) {
+            ic->commitString(s.verbatim());
             s.clear();
         } else {
             static const std::map<KeySym,std::string> marks{
                 {FcitxKey_comma,"，"},{FcitxKey_period,"。"},{FcitxKey_question,"？"},
                 {FcitxKey_exclam,"！"},{FcitxKey_semicolon,"；"},{FcitxKey_colon,"："},
                 {FcitxKey_backslash,"、"},{FcitxKey_parenleft,"（"},{FcitxKey_parenright,"）"}};
-            auto it=marks.find(sym);
-            if(it!=marks.end()){
-                std::string value;
-                if (!p.empty()) {
-                    value = p.candidates().empty() ?
-                        p.selectedSentence()+p.userInput().substr(p.selectedLength()) : p.sentence();
-                }
-                ic->commitString(value+it->second);
-                s.clear();
-            } else {
-                if(!s.hints.empty()){s.clear();draw(ic);}
+            if (auto it = marks.find(sym); it != marks.end()) {
+                e.filterAndAccept();
+                punctuate(ic, it->second);
                 return;
             }
+            if (!s.hints.empty()) { s.clear(); draw(ic); }
+            return;
         }
         e.filterAndAccept();
         draw(ic);
