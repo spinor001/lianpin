@@ -1,1 +1,6 @@
 build/
+
+__pycache__/
+*.tsv
+*.history
+*.dict

@@ -42,17 +42,27 @@ bool loadEnglish(std::unordered_map<std::string, unsigned> &words) {
 } // namespace
 
 // Lexical order bounds the scan to one prefix. Only the five best results
-// are displayed; none of the user's English keystrokes are persisted.
-Words Lexicon::completeEnglish(const std::string &prefix) const {
+// are displayed. Rank confirmed words without saving partial prefixes.
+Words Lexicon::completeEnglish(const std::string &prefix, const std::string &previous) const {
     if (prefix.size()<3 || prefix.size()>20) return {};
     std::string lower=prefix;
     for (char &ch:lower) if (upper(ch)) ch+='a'-'A';
-    using Entry=std::pair<unsigned,std::string>;
+    using Entry=std::pair<uint64_t,std::string>;
+    auto score = [&](const std::string &key, const std::string &word) -> uint64_t {
+        auto row = memory_.find(key);
+        if (row == memory_.end()) return 0;
+        auto found = row->second.find(word);
+        return found == row->second.end() ? 0 : found->second;
+    };
+    const auto contextKey = "@" + previous;
     std::vector<Entry> matches;
     for(auto it=completions_.lower_bound(lower);it!=completions_.end();++it) {
         const auto &[word,weight]=*it;
         if(word.compare(0,lower.size(),lower)!=0) break;
-        if(word.size()>lower.size()) matches.emplace_back(weight,word);
+        if(word.size()<=lower.size()) continue;
+        auto personal = score("en", word);
+        if (!previous.empty()) personal += 4 * score(contextKey, word);
+        matches.emplace_back(weight + 70000 * personal, word);
     }
     const size_t count=std::min<size_t>(5,matches.size());
     std::partial_sort(matches.begin(),matches.begin()+count,matches.end(),

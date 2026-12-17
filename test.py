@@ -47,6 +47,21 @@ def expect(word,expected,hint=None):
 if sys.argv[1:] == ['restart']:
     expect('fangzhen','方针')
     expect('nihoa','你好')
+    expect('jintian','今天','机器人')
+    expect('ceshidaoru','测试导入','成功')
+    typeword('ceshi')
+    assert '册式' in cands and cands[0] != '册式'
+    key(0xff1b)
+    shift()
+    typeword('prog')
+    assert cands[0]=='program', cands
+    key(0xff1b)
+    typeword('hello ')
+    typeword('prog')
+    assert cands[0]=='programming', cands
+    key(0xff1b)
+    typeword('rob')
+    assert cands[0]=='robotics', cands
     ic.FocusOut()
     ic.DestroyIC()
     print('PASS after Fcitx restart')
@@ -120,6 +135,7 @@ assert not key('c',4) and not cands
 for flag in (8, 1<<36, 1<<32, 1<<12, 1<<7):
     ic.SetCapability((1<<39)|flag)
     assert not english('pyth') and not key(0xff09)
+    assert not english('simulation ')
 ic.SetCapability(1<<39)
 assert english('pyth')
 ic.Reset()
@@ -129,6 +145,13 @@ ic.FocusOut()
 ic.FocusIn()
 assert not key(0xff09)
 assert english('hel')
+key(0xff1b)
+for _ in range(3):
+    english('program ')
+for _ in range(2):
+    english('hello programming ')
+english('robotics ')
+english('zzzzzzqx ')
 shift()
 assert str(ctrl.CurrentInputMethod())=='lianpin'
 expect('nihao','你好')
@@ -210,6 +233,10 @@ if sys.argv[1:] == ['first']:
         assert '方针' in cands and '仿真' in cands
         key(str(1+cands.index('方针')))
         assert commits[-1]=='方针'
+    for _ in range(2):
+        expect('jintian','今天')
+        expect('jiqiren','机器人')
+        key(0xff1b)
     phrases=Path(os.environ['XDG_CONFIG_HOME'])/'lianpin/phrases.txt'
     phrases.write_text('zdy=私人短语\nzdy=备用词\nd2=ROS2 控制器\n无效格式\n')
     expect('zdy','私人短语')
@@ -228,6 +255,11 @@ if sys.argv[1:] == ['first']:
         if history.exists() and 'fangzhen\t方针\t2' in history.read_text(): break
         time.sleep(.1)
     assert (history.stat().st_mode & 0o077) == 0
+    memory=history.with_name('memory.tsv')
+    assert memory.stat().st_mode & 0o077 == 0
+    stats=memory.read_text()
+    assert 'en\trobotics\t1' in stats and '@hello\tprogramming\t2' in stats
+    assert all(word not in stats for word in ('zzzzzzqx','私人短语','备用词','修改后','simulation','pyth\t'))
     saved=history.read_text()
     assert 'fangzhen\t方针\t2' in saved and 'nihoa\t你好\t2' in saved
     assert all(s not in saved for s in ('私人短语','备用词','修改后','hello','ROS2','windwos','Windows','computer'))

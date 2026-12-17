@@ -18,7 +18,7 @@
 #include <map>
 #include <algorithm>
 #include <functional>
-#include <filesystem>
+#include <chrono>
 #include <optional>
 #include <unordered_set>
 using namespace fcitx;
@@ -30,7 +30,16 @@ struct Composition : InputContextProperty {
     PinyinContext py;
     fcitx::InputBuffer literal{InputBufferOption::AsciiOnly};
     Words hints;
-    std::string prefix;
+    std::string prefix, previous;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point last{};
+    std::string context() const {
+        return Clock::now() - last < std::chrono::seconds(30) ? previous : std::string{};
+    }
+    void remember(std::string word) {
+        previous = std::move(word);
+        last = Clock::now();
+    }
     std::weak_ptr<CandidateList> englishList;
     bool empty() const { return py.empty() && literal.empty(); }
     const std::string &raw() const {
@@ -39,7 +48,7 @@ struct Composition : InputContextProperty {
     std::string verbatim() const {
         return py.selectedSentence() + raw().substr(py.selectedLength());
     }
-    void clear() { py.clear(); literal.clear(); hints.clear(); }
+    void clear() { previous.clear(); py.clear(); literal.clear(); hints.clear(); }
     void type(char ch) {
         hints.clear();
         if (literal.empty() && ((ch >= 'a' && ch <= 'z') || ch == '\'')) {
@@ -87,29 +96,15 @@ class Lianpin : public InputMethodEngine {
     std::unique_ptr<lianpin::Lexicon> lexicon;
     std::unique_ptr<EventSourceTime> saveTimer;
     FactoryFor<Composition> states{[this](InputContext &){return new Composition(&ime);}};
-    // Keep the system and learned dictionaries separate from the optional one.
-    const size_t extraIndex = ime.dict()->dictSize();
-    const std::string extraPath = StandardPath::global().userDirectory(
-        StandardPath::Type::Data) + "/lianpin/extra.dict";
-    std::optional<std::filesystem::file_time_type> extraTime;
-
-    void refreshDictionary() {
-        std::error_code error;
-        const auto modified = std::filesystem::last_write_time(extraPath, error);
-        if (error) {
-            if (error == std::errc::no_such_file_or_directory && extraTime) {
-                ime.dict()->clear(extraIndex);
-                extraTime.reset();
-            }
-            return;
+    void scheduleSave() {
+        if (!saveTimer->isEnabled()) {
+            saveTimer->setNextInterval(1500000);
+            saveTimer->setOneShot();
         }
-        if (extraTime == modified) return;
-        try {
-            ime.dict()->load(extraIndex, extraPath.c_str(), PinyinDictFormat::Binary);
-            extraTime = modified;
-        } catch (const std::exception &ex) {
-            FCITX_WARN() << "Lianpin: cannot load optional dictionary: " << ex.what();
-        }
+    }
+    void finishEnglish(Composition &s, const std::string &word) {
+        s.remember(lexicon->learnEnglish(word, s.context()));
+        if (!s.previous.empty()) scheduleSave();
     }
     Words predict(const Words &words, const std::string &text) {
         static const std::map<std::string, Words> common{
@@ -120,8 +115,12 @@ class Lianpin : public InputMethodEngine {
             {"输入法",{"切换","设置","联想"}},{"人工",{"智能","服务"}},
             {"测试",{"结果","报告","通过"}},{"北京",{"大学","市","时间"}},
             {"天气",{"不错","预报","很好"}},{"晚上",{"好","见"}}};
-        Words out;
-        if (auto it=common.find(text);it!=common.end()) out=it->second;
+        Words out = lexicon->predictions(text);
+        if (auto it=common.find(text);it!=common.end())
+            for (const auto &word : it->second)
+                if (out.size()<7 && std::find(out.begin(),out.end(),word)==out.end())
+                    out.push_back(word);
+        if (out.size()==7) return out;
         for(auto &s: next.predict(words, 32)) {
             // Prefer words over punctuation supplied by the statistical model.
             if(!s.empty() && s!=text && static_cast<unsigned char>(s[0])>=0xe4 &&
@@ -145,11 +144,14 @@ class Lianpin : public InputMethodEngine {
             draw(ic);
             return;
         }
-        if (remember && lexicon->learn(s.raw(), text) && !saveTimer->isEnabled()) {
-            saveTimer->setNextInterval(1500000);
-            saveTimer->setOneShot();
+        bool learned = remember && lexicon->learn(s.raw(), text);
+        bool hint = !remember && s.empty() && !s.hints.empty() && !words.empty();
+        if (learned || hint) {
+            lexicon->link(s.context(), text);
+            scheduleSave();
         }
         s.clear();
+        if ((learned || hint) && suffix.empty()) s.remember(text);
         if (suffix.empty() && !words.empty()) s.hints = predict(words, text);
         ic->commitString(text + suffix);
         draw(ic);
@@ -205,11 +207,15 @@ class Lianpin : public InputMethodEngine {
                 auto word = native[i].toString();
                 if (seen.insert(word).second)
                     list->append<Choice>(word, [this,i](InputContext *c){ chooseNative(c,i); });
+                if (i == 0)
+                    for (const auto &term : suggestions.fallback) direct(term, true);
                 if (i == 0 && !suggestions.correction.empty() && word != suggestions.correction) {
                     direct(suggestions.correction, true);
                     panel.setAuxUp(Text("纠错候选：" + suggestions.correction));
                 }
             }
+            if (native.empty())
+                for (const auto &term : suggestions.fallback) direct(term, true);
             if (native.empty() && !suggestions.correction.empty())
                 direct(suggestions.correction, true);
         } else if (!s.hints.empty()) {
@@ -245,7 +251,7 @@ class Lianpin : public InputMethodEngine {
     }
     void showEnglish(InputContext *ic,Composition &s) {
         const auto prefix=s.prefix;
-        auto words=lexicon->completeEnglish(prefix);
+        auto words=lexicon->completeEnglish(prefix, s.context());
         if(words.empty()) {
             clearEnglish(ic,s);
             s.prefix=prefix;
@@ -259,6 +265,7 @@ class Lianpin : public InputMethodEngine {
             list->append<Choice>(word,[this,prefix,word](InputContext *ctx) {
                 auto &state=*ctx->propertyFor(&states);
                 if(state.prefix!=prefix || skipEnglish(ctx)) return;
+                finishEnglish(state, word);
                 clearEnglish(ctx,state);
                 // The application already received the prefix via normal key events.
                 ctx->commitString(word.substr(prefix.size()));
@@ -278,6 +285,7 @@ class Lianpin : public InputMethodEngine {
         if(skipEnglish(ic) || k.states().testAny(KeyState::Ctrl) ||
            k.states().testAny(KeyState::Alt) || k.states().testAny(KeyState::Super) ||
            (ic->inputPanel().candidateList() && ic->inputPanel().candidateList()!=list)) {
+            s.previous.clear();
             clearEnglish(ic,s);
             return;
         }
@@ -302,6 +310,11 @@ class Lianpin : public InputMethodEngine {
             else cursor->prevCandidate();
             ic->updateUserInterface(UserInterfaceComponent::InputPanel);
         } else {
+            if (k.check(FcitxKey_space) || k.check(FcitxKey_Return) ||
+                k.check(FcitxKey_period) || k.check(FcitxKey_comma)) {
+                if (!s.prefix.empty()) finishEnglish(s, s.prefix);
+                if (!k.check(FcitxKey_space)) s.previous.clear();
+            } else s.previous.clear();
             if(list && k.check(FcitxKey_Escape)) event.filterAndAccept();
             clearEnglish(ic,s);
         }
@@ -320,7 +333,9 @@ class Lianpin : public InputMethodEngine {
             watchers.push_back(instance->watchEvent(type,EventWatcherPhase::PreInputMethod,
                 [this](Event &event) {
                     auto ic=static_cast<InputContextEvent &>(event).inputContext();
-                    clearEnglish(ic,*ic->propertyFor(&states));
+                    auto &s = *ic->propertyFor(&states);
+                    s.previous.clear();
+                    clearEnglish(ic,s);
                 }));
         }
     }
@@ -340,8 +355,6 @@ class Lianpin : public InputMethodEngine {
 public:
     explicit Lianpin(Instance *instance) {
         ime.dict()->load(0,"/usr/share/libime/sc.dict",PinyinDictFormat::Binary);
-        ime.dict()->addEmptyDict();
-        ime.dict()->setFlags(extraIndex, PinyinDictFlag::FullMatch);
         ime.setFuzzyFlags(PinyinFuzzyFlags(PinyinFuzzyFlag::Inner) | PinyinFuzzyFlag::PartialFinal |
                           PinyinFuzzyFlag::NG_GN | PinyinFuzzyFlag::VE_UE);
         ime.setNBest(3);
@@ -356,7 +369,6 @@ public:
     ~Lianpin() override { save(); }
     void save() override { lexicon->save(); }
     void activate(const InputMethodEntry &, InputContextEvent &) override {
-        refreshDictionary();
         lexicon->refreshPhrases();
     }
     void reset(const InputMethodEntry &, InputContextEvent &e) override {
@@ -371,6 +383,7 @@ public:
         auto &s = *ic->propertyFor(&states);
         auto &p = s.py;
         if (sensitive(ic)) {
+            s.previous.clear();
             if (!s.empty() || !s.hints.empty()) { s.clear(); draw(ic); }
             return;
         }
@@ -378,6 +391,7 @@ public:
         auto sym = k.sym();
         if (k.states().testAny(KeyState::Ctrl) || k.states().testAny(KeyState::Alt) ||
             k.states().testAny(KeyState::Super)) {
+            s.previous.clear();
             if (!s.hints.empty()) { s.clear(); draw(ic); }
             return;
         }
@@ -449,6 +463,7 @@ public:
                 punctuate(ic, it->second);
                 return;
             }
+            s.previous.clear();
             if (!s.hints.empty()) { s.clear(); draw(ic); }
             return;
         }

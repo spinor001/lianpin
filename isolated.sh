@@ -20,6 +20,18 @@ cp inputmethod.conf "$XDG_DATA_HOME/fcitx5/inputmethod/lianpin.conf"
 cp profile "$XDG_CONFIG_HOME/fcitx5/profile"
 cp phrases.txt "$XDG_CONFIG_HOME/lianpin/"
 sed "s/^ActiveByDefault=False/ActiveByDefault=True/" "$HOME/.config/fcitx5/config" > "$XDG_CONFIG_HOME/fcitx5/config"
+mkdir -p "$XDG_DATA_HOME/lianpin"
+python3 - <<'PYTEST'
+from migrate import aggregate
+from pathlib import Path
+import os
+rows = aggregate(["行 xing 0", "行 hang 0"], ["测试导入 ce'shi'dao'ru 0", "册式 ce'shi 0"],
+                 ["测试导入 成功", "测试导入 成功", "行", "行 123 行"])
+assert rows == {("ceshi","册式"):1, ("ceshidaoru","测试导入"):2, ("?","成功"):2, ("?","行"):3,
+                ("@测试导入","成功"):2}
+target = Path(os.environ["XDG_DATA_HOME"]) / "lianpin/imported.tsv"
+target.write_text("".join(f"{k}\t{w}\t{n}\n" for (k,w),n in rows.items()))
+PYTEST
 for stage in first restart; do
     fcitx5 -D --disable=all --enable=keyboard,dbus,dbusfrontend,lianpin >"build/test-$stage.log" 2>&1 &
     pid=$!

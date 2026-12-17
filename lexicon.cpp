@@ -68,12 +68,24 @@ Lexicon::Lexicon(libime::PinyinIME &ime) : ime_(ime) {
         spellings_[code] = {term.text, -2.0f};
         ime.dict()->addWord(index, term.code, term.text, 0);
     }
-    std::ifstream history(StandardPath::global().userDirectory(PathType::Data) + "/" + frequencyFile);
-    unsigned count;
-    while (history >> py >> word >> count) {
-        if (count && learnable(py, word))
-            frequency_[py][word] = std::min(1000000u, count);
-    }
+    auto load = [&](const char *file, Table &table) {
+        std::ifstream stream(StandardPath::global().userDirectory(PathType::Data) + "/" + file);
+        std::string key, value;
+        unsigned count;
+        while (stream >> key >> value >> count) {
+            bool valid = learnable(key, value);
+            if (key.front() == '@') {
+                auto previous = key.substr(1);
+                valid = (learnable("a", previous) && learnable("a", value)) ||
+                        (completions_.count(previous) && completions_.count(value));
+            } else if (key == "?") valid = learnable("a", value);
+            else if (&table == &memory_) valid = key == "en" && completions_.count(value);
+            if (valid && count) table[key][value] = std::min(1000000u, count);
+        }
+    };
+    load(frequencyFile, frequency_);
+    load("lianpin/memory.tsv", memory_);
+    load("lianpin/imported.tsv", imported_);
     refreshPhrases();
 }
 
@@ -123,29 +135,72 @@ bool Lexicon::learn(const std::string &raw, const std::string &word) {
     return true;
 }
 
+void Lexicon::link(const std::string &previous, const std::string &word) {
+    if (previous.empty() || previous == word) return;
+    if (!(learnable("a", previous) && learnable("a", word)) &&
+        !(completions_.count(previous) && completions_.count(word))) return;
+    auto &count = memory_["@" + previous][word];
+    if (count < 1000000) ++count;
+    dirty_ = true;
+}
+
+std::string Lexicon::learnEnglish(const std::string &input, const std::string &previous) {
+    auto word = normalized(input);
+    if (word.size() < 3 || !completions_.count(word)) return {};
+    auto &count = memory_["en"][word];
+    if (count < 1000000) ++count;
+    dirty_ = true;
+    link(previous, word);
+    return word;
+}
+
 void Lexicon::save() {
     if (!dirty_) return;
-    bool ok = StandardPath::global().safeSave(PathType::Data, frequencyFile, [this](int fd) {
-        std::ostringstream output;
-        for (const auto &[code, counts] : frequency_)
-            for (const auto &[word, count] : counts)
-                output << code << '\t' << word << '\t' << count << '\n';
-        const auto bytes = output.str();
-        return fcitx::fs::safeWrite(fd, bytes.data(), bytes.size()) == ssize_t(bytes.size());
+    auto saveTable = [](const char *file, const Table &table) {
+        return StandardPath::global().safeSave(PathType::Data, file, [&](int fd) {
+            std::ostringstream output;
+            for (const auto &[code, counts] : table)
+                for (const auto &[word, count] : counts)
+                    output << code << '\t' << word << '\t' << count << '\n';
+            const auto bytes = output.str();
+            return fcitx::fs::safeWrite(fd, bytes.data(), bytes.size()) == ssize_t(bytes.size());
+        });
+    };
+    if (saveTable(frequencyFile, frequency_) && saveTable("lianpin/memory.tsv", memory_))
+        dirty_ = false;
+    else FCITX_WARN() << "Lianpin: could not save local preferences";
+}
+
+Lexicon::Counts Lexicon::combined(const std::string &key, const Table &local) const {
+    Counts counts;
+    for (auto table : {&local, &imported_}) {
+        auto it = table->find(key);
+        if (it != table->end())
+            for (const auto &[word, n] : it->second) counts[word] += n;
+    }
+    return counts;
+}
+
+Words Lexicon::predictions(const std::string &previous) const {
+    auto counts = combined("@" + previous, memory_);
+    Words choices;
+    for (const auto &[word, count] : counts)
+        if (count >= 2) choices.push_back(word);
+    std::stable_sort(choices.begin(), choices.end(), [&](const auto &a, const auto &b) {
+        return counts.at(a) > counts.at(b);
     });
-    if (ok) dirty_ = false;
-    else FCITX_WARN() << "Lianpin: could not save word frequencies";
+    if (choices.size() > 7) choices.resize(7);
+    return choices;
 }
 
 Words Lexicon::favorites(const std::string &code) const {
-    auto it = frequency_.find(code);
-    if (it == frequency_.end()) return {};
+    if (code.empty() || code.find_first_not_of(letters) != std::string::npos) return {};
+    auto counts = combined(code, frequency_);
     Words choices;
-    for (const auto &[word, count] : it->second) {
+    for (const auto &[word, count] : counts)
         if (count >= 2) choices.push_back(word);
-    }
     std::stable_sort(choices.begin(), choices.end(), [&](const auto &a, const auto &b) {
-        return it->second.at(a) > it->second.at(b);
+        return counts.at(a) > counts.at(b);
     });
     return choices;
 }
@@ -214,6 +269,30 @@ Suggestions Lexicon::suggest(const std::string &raw, const libime::PinyinContext
     if (auto it = phrases_.find(normalized(raw)); it != phrases_.end())
         out.preferred = it->second;
     auto learned = favorites(raw);
+    // Keep rare imported terms accessible without displacing the default.
+    if (auto it = imported_.find(raw); it != imported_.end() && raw != "?")
+        for (const auto &[word, count] : it->second)
+            if (count == 1) out.fallback.push_back(word);
+    // Longer phrases may no longer exist in the installed system dictionary.
+    if (auto it = frequency_.find(raw); it != frequency_.end())
+        for (const auto &[word, count] : it->second)
+            if (count == 1 && word.size() >= 9) out.fallback.push_back(word);
+    auto ambiguous = imported_.find("?");
+    if (ambiguous != imported_.end() && learned.empty()) {
+        unsigned best = 1;
+        const auto &native = context.candidates();
+        for (size_t i = 0; i < std::min<size_t>(3, native.size()); ++i) {
+            auto word = native[i].toString();
+            auto found = ambiguous->second.find(word);
+            if (found != ambiguous->second.end() && found->second > best &&
+                raw.size() >= 2 && word.size() == native[0].toString().size() &&
+                !native[i].sentence().empty() &&
+                native[i].sentence().back()->to()->index() == raw.size()) {
+                best = found->second;
+                learned = {word};
+            }
+        }
+    }
     out.preferred.insert(out.preferred.end(), learned.begin(), learned.end());
     if (auto it = technical_.find(raw); it != technical_.end()) out.preferred.push_back(it->second);
     if (auto text = mixed(raw); !text.empty()) out.preferred.push_back(text);
