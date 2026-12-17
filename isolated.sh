@@ -8,7 +8,7 @@ sed "s|@LIB@|$PWD/build/liblianpin|" addon.conf > "$XDG_DATA_HOME/fcitx5/addon/l
 cp inputmethod.conf "$XDG_DATA_HOME/fcitx5/inputmethod/lianpin.conf"
 cp profile "$XDG_CONFIG_HOME/fcitx5/profile"
 sed "s/^ActiveByDefault=False/ActiveByDefault=True/" "$HOME/.config/fcitx5/config" > "$XDG_CONFIG_HOME/fcitx5/config"
-fcitx5 -D --disable=all --enable=keyboard,dbus,dbusfrontend,lianpin,pinyin,punctuation >build/test.log 2>&1 &
+fcitx5 -D --disable=all --enable=keyboard,dbus,dbusfrontend,lianpin >build/test.log 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 sleep .4
