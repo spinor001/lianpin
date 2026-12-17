@@ -7,4 +7,4 @@ if [ ! -f build/usr/include/LibIME/libime/pinyin/pinyinime.h ]; then
      apt-get --print-uris download libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev libimepinyin-dev libimecore-dev > list
      python3 ../download.py)
 fi
-bash build.sh -shared lianpin.cpp -o build/liblianpin.so -Wl,-z,defs
+bash build.sh -shared lianpin.cpp lexicon.cpp mixed.cpp -o build/liblianpin.so -Wl,-z,defs

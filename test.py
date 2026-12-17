@@ -1,3 +1,8 @@
+import os
+import re
+import sys
+import time
+from pathlib import Path
 import dbus
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
@@ -39,6 +44,13 @@ def expect(word,expected,hint=None):
     assert commits[-1]==expected,commits[-1]
     if hint: assert cands[0]==hint,cands
     print(word,expected,'→',cands[:4])
+if sys.argv[1:] == ['restart']:
+    expect('fangzhen','方针')
+    expect('nihoa','你好')
+    ic.FocusOut()
+    ic.DestroyIC()
+    print('PASS after Fcitx restart')
+    sys.exit()
 expect('nihao','你好','世界')
 key('1')
 assert commits[-1]=='世界'
@@ -79,8 +91,104 @@ shift()
 assert str(ctrl.CurrentInputMethod())=='lianpin'
 expect('nihao','你好')
 key(0xff1b)
-ic.SetCapability((1<<39)|8)
-assert not key('a')
+if sys.argv[1:] == ['first']:
+    entries = re.findall(r'\{"([^"]+)", "([^"]+)"\}', Path('terms.h').read_text())
+    assert entries
+    entries.extend(line.split('=', 1) for line in Path('phrases.txt').read_text().splitlines()
+                   if line and not line.startswith('#'))
+    for code, text in entries:
+        typeword(code.replace("'", ""))
+        assert cands[:1] == [text], (code, text, cands[:3])
+        key(0xff1b)
+    print('Checked', len(entries), 'technical terms, aliases and shortcuts')
+    # Test actual keystrokes, including spelling errors across the two languages.
+    for spelling, expected in [
+        ('zhegeshurufanengwindwos','这个输入法能Windows'),
+        ('zhegeshurufanengwindwosma','这个输入法能Windows吗'),
+        ('woxiangwenwnekanzhegshurufanengbunyongzaiwindows',
+         '我想问问看这个输入法能不能用在Windows'),
+        ('woxiangwenwnekanzhegshurufanengbunyongzaiwindwosshangma',
+         '我想问问看这个输入法能不能用在Windows上吗'),
+        ('zhegeshurufanengzaiwindowsshangyongma','这个输入法能在Windows上用吗'),
+        ('nihoawindwos','你好Windows'), ('woyongpyhtonxiedaima','我用Python写代码'),
+        ('zaiWindows11shangyongPython','在Windows 11上用Python'),
+        ('wozaiwindwosshang','我在Windows上'), ('windwos11','Windows 11'),
+        ("wo'yong'windows'kaifa",'我用Windows开发'),
+        ('shiyongsshlianjie','使用SSH链接'), ('woyongABCceshi','我用ABC测试'),
+        ('women','我们'), ('womenjintianqushanghai','我们今天去上海'),
+    ]:
+        expect(spelling,expected)
+    if Path('/usr/share/fcitx5/spell/en_dict.fscd').is_file():
+        expect('wodecomputer','我的computer')
+        expect('wodecomptuer','我的computer')
+        expect('nihaohello','你好hello')
+    typeword('zhegeshurufanengwindwosma')
+    key('?',1)
+    assert commits[-1]=='这个输入法能Windows吗？', commits[-1]
+    typeword('windwos')
+    key(0xff0d)
+    assert commits[-1]=='windwos'
+    typeword('windows11')
+    key(0xff08)
+    key(0xff08)
+    assert cands[:1]==['Windows']
+    key(0xff1b)
+    for spelling, expected in [
+        ('lunzujiqiren','轮足机器人'), ('qianghuaxuexi','强化学习'),
+        ('yundongkongzhi','运动控制'), ('jiqirenfangzhen','机器人仿真'),
+        ('shiyongros2fangzhen','使用ROS2仿真'), ('mujoco','MuJoCo'),
+        ('isaacgym','Isaac Gym'), ('cpp','C++'), ('ROS2','ROS2'),
+        ('C++','C++'), ('zaimujocozhongfangzhen','在MuJoCo中仿真'),
+        ('shiyongcppkaifa','使用C++开发'), ('woyaozuofangzhen','我要做仿真'),
+        ('gongzuofangzhen','工作方针'), ('shiyongisaacgymxunlian','使用Isaac Gym训练'),
+        ('lzjqr','轮足机器人'), ('qhxx','强化学习'), ('r2','ROS2'),
+    ]:
+        expect(spelling,expected)
+    for ch in 'C++':
+        assert key(ch,1)
+    key(' ')
+    assert commits[-1]=='C++'
+    typeword('ros2')
+    key(0xff08)
+    assert cands[0]=='ROS'
+    key(0xff1b)
+    typeword('MuJoCo')
+    key(0xff0d)
+    assert commits[-1]=='MuJoCo'
+    typeword('lunzujiqiren')
+    key(',')
+    assert commits[-1]=='轮足机器人，'
+    for typo in ['nihap','niihao','niho','nihoa','nihoa']:
+        typeword(typo)
+        assert '你好' in cands[:2], (typo,cands)
+        key(str(1+cands.index('你好')))
+        assert commits[-1]=='你好'
+    for _ in range(2):
+        typeword('fangzhen')
+        assert '方针' in cands and '仿真' in cands
+        key(str(1+cands.index('方针')))
+        assert commits[-1]=='方针'
+    phrases=Path(os.environ['XDG_CONFIG_HOME'])/'lianpin/phrases.txt'
+    phrases.write_text('zdy=私人短语\nzdy=备用词\nd2=ROS2 控制器\n无效格式\n')
+    expect('zdy','私人短语')
+    typeword('zdy')
+    key('2')
+    assert commits[-1]=='备用词'
+    expect('d2','ROS2 控制器')
+    phrases.write_text('zdy=修改后\n')
+    expect('zdy','修改后')
+    key(0xff1b)
+    for flag in [8, 1<<36]:
+        ic.SetCapability((1<<39)|flag)
+        assert not key('a') and not key('1') and not cands
+    history=Path(os.environ['XDG_DATA_HOME'])/'lianpin/frequency.tsv'
+    for _ in range(45):
+        if history.exists() and 'fangzhen\t方针\t2' in history.read_text(): break
+        time.sleep(.1)
+    assert (history.stat().st_mode & 0o077) == 0
+    saved=history.read_text()
+    assert 'fangzhen\t方针\t2' in saved and 'nihoa\t你好\t2' in saved
+    assert all(s not in saved for s in ('私人短语','备用词','修改后','hello','ROS2','windwos','Windows','computer'))
 ic.FocusOut()
 ic.DestroyIC()
 print('PASS')
