@@ -22,6 +22,7 @@ class Lexicon {
 public:
     explicit Lexicon(libime::PinyinIME &ime);
     void refreshPhrases();
+    Words completeEnglish(const std::string &prefix) const;
     bool acceptsSuffix(const std::string &raw, char next) const;
     Suggestions suggest(const std::string &raw, const libime::PinyinContext &context) const;
     bool learn(const std::string &raw, const std::string &word);
@@ -42,6 +43,7 @@ private:
     std::unordered_map<std::string, Match> spellings_;
     std::unordered_set<std::string> syllables_;
     std::unordered_map<std::string, unsigned> english_;
+    std::map<std::string, unsigned> completions_;
     std::unordered_map<std::string, std::string> latin_, typos_;
     std::unordered_set<std::string> suffixes_;
     std::map<std::string, std::string> technical_;

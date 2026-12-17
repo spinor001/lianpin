@@ -87,6 +87,48 @@ assert not key('c',4)
 shift()
 assert str(ctrl.CurrentInputMethod())=='keyboard-us'
 assert not key('a')
+assert not key(' ')
+def english(prefix):
+    for ch in prefix:
+        assert not key(ch), ch
+    return cands[:]
+assert english('py') == []
+assert english('th')[0:1] == ['python'], cands
+assert key(0xff09) and commits[-1]=='on' and not cands
+assert not key(0xff09)
+assert english('Hel')[0]=='Hello',cands
+assert key(0xff1b) and not cands
+assert not key(0xff09)
+assert english('PYT')[0]=='PYTHON',cands
+assert key(0xff09) and commits[-1]=='HON'
+assert english('gith')[0]=='github'
+assert not key('1') and not cands
+assert english('gith')[0]=='github'
+assert not key(0xff08)
+assert cands and not key(0xff08) and not cands
+assert not key(' ')
+before=len(commits)
+assert english('compu')[0]=='computer'
+assert not key(' ') and not cands and len(commits)==before
+assert english('worl')[0]=='world'
+assert not key(0xff0d) and not cands
+assert english('prog')[0]=='program'
+second=cands[1]
+assert key(0xff54) and key(0xff09) and commits[-1]==second[4:]
+assert english('hel')
+assert not key('c',4) and not cands
+for flag in (8, 1<<36, 1<<32, 1<<12, 1<<7):
+    ic.SetCapability((1<<39)|flag)
+    assert not english('pyth') and not key(0xff09)
+ic.SetCapability(1<<39)
+assert english('pyth')
+ic.Reset()
+assert not key(0xff09) and not cands
+assert english('hel')
+ic.FocusOut()
+ic.FocusIn()
+assert not key(0xff09)
+assert english('hel')
 shift()
 assert str(ctrl.CurrentInputMethod())=='lianpin'
 expect('nihao','你好')

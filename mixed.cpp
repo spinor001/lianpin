@@ -41,6 +41,36 @@ bool loadEnglish(std::unordered_map<std::string, unsigned> &words) {
 }
 } // namespace
 
+// Lexical order bounds the scan to one prefix. Only the five best results
+// are displayed; none of the user's English keystrokes are persisted.
+Words Lexicon::completeEnglish(const std::string &prefix) const {
+    if (prefix.size()<3 || prefix.size()>20) return {};
+    std::string lower=prefix;
+    for (char &ch:lower) if (upper(ch)) ch+='a'-'A';
+    using Entry=std::pair<unsigned,std::string>;
+    std::vector<Entry> matches;
+    for(auto it=completions_.lower_bound(lower);it!=completions_.end();++it) {
+        const auto &[word,weight]=*it;
+        if(word.compare(0,lower.size(),lower)!=0) break;
+        if(word.size()>lower.size()) matches.emplace_back(weight,word);
+    }
+    const size_t count=std::min<size_t>(5,matches.size());
+    std::partial_sort(matches.begin(),matches.begin()+count,matches.end(),
+        [](const Entry &a,const Entry &b) {
+            if(a.first!=b.first) return a.first>b.first;
+            if(a.second.size()!=b.second.size()) return a.second.size()<b.second.size();
+            return a.second<b.second;
+        });
+    Words result;
+    for(size_t i=0;i<count;++i) {
+        auto suffix=matches[i].second.substr(prefix.size());
+        if(std::all_of(prefix.begin(),prefix.end(),upper))
+            for(char &ch:suffix) ch-='a'-'A';
+        result.push_back(prefix+suffix);
+    }
+    return result;
+}
+
 void Lexicon::initMixed() {
     for (const auto &entry : libime::getPinyinMap()) {
         if (!entry.flags() && entry.final() != libime::PinyinFinal::Zero &&
@@ -57,6 +87,13 @@ void Lexicon::initMixed() {
                 word.find_first_not_of(letters) == std::string::npos)
                 english_.emplace(word, 20000);
     }
+    completions_.insert(english_.begin(),english_.end());
+    for(const auto &term:latin)
+        if(std::string_view(term.code).find_first_not_of(letters)==std::string_view::npos)
+            completions_[term.code]=66000;
+    for(auto word:{"hello","world","computer","program","programming","robot",
+                   "robotics","simulation","development","english","completion"})
+        completions_[word]=67000;
     // Pre-index common transpositions once instead of trying every edit
     // of every substring on each keystroke. Never change a real English word.
     auto index = [&](const std::string &word, bool technical) {

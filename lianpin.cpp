@@ -7,6 +7,8 @@
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
+#include <fcitx/inputmethodmanager.h>
+#include <fcitx/inputmethodgroup.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx-utils/standardpath.h>
 #include <fcitx-utils/event.h>
@@ -28,6 +30,8 @@ struct Composition : InputContextProperty {
     PinyinContext py;
     fcitx::InputBuffer literal{InputBufferOption::AsciiOnly};
     Words hints;
+    std::string prefix;
+    std::weak_ptr<CandidateList> englishList;
     bool empty() const { return py.empty() && literal.empty(); }
     const std::string &raw() const {
         return literal.empty() ? py.userInput() : literal.userInput();
@@ -223,6 +227,104 @@ class Lianpin : public InputMethodEngine {
         ic->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
 
+    using Watch = std::unique_ptr<HandlerTableEntry<EventHandler>>;
+    std::vector<Watch> watchers;
+    static bool skipEnglish(InputContext *ic) {
+        auto flags=ic->capabilityFlags();
+        return sensitive(ic) || flags.testAny(CapabilityFlag::Terminal) ||
+               flags.testAny(CapabilityFlag::Url) || flags.testAny(CapabilityFlag::Email);
+    }
+    static void clearEnglish(InputContext *ic, Composition &s) {
+        s.prefix.clear();
+        auto list=s.englishList.lock();
+        s.englishList.reset();
+        if(list && ic->inputPanel().candidateList()==list) {
+            ic->inputPanel().reset();
+            ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+        }
+    }
+    void showEnglish(InputContext *ic,Composition &s) {
+        const auto prefix=s.prefix;
+        auto words=lexicon->completeEnglish(prefix);
+        if(words.empty()) {
+            clearEnglish(ic,s);
+            s.prefix=prefix;
+            return;
+        }
+        auto list=std::make_unique<CommonCandidateList>();
+        list->setPageSize(5);
+        list->setLabels({"","","","",""});
+        list->setLayoutHint(CandidateLayoutHint::Vertical);
+        for(const auto &word:words) {
+            list->append<Choice>(word,[this,prefix,word](InputContext *ctx) {
+                auto &state=*ctx->propertyFor(&states);
+                if(state.prefix!=prefix || skipEnglish(ctx)) return;
+                clearEnglish(ctx,state);
+                // The application already received the prefix via normal key events.
+                ctx->commitString(word.substr(prefix.size()));
+            });
+        }
+        list->setGlobalCursorIndex(0);
+        ic->inputPanel().setCandidateList(std::move(list));
+        s.englishList=ic->inputPanel().candidateList();
+        ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+    }
+    void englishKey(KeyEvent &event) {
+        if(event.isRelease()) return;
+        auto *ic=event.inputContext();
+        auto &s=*ic->propertyFor(&states);
+        auto k=event.key();
+        auto list=s.englishList.lock();
+        if(skipEnglish(ic) || k.states().testAny(KeyState::Ctrl) ||
+           k.states().testAny(KeyState::Alt) || k.states().testAny(KeyState::Super) ||
+           (ic->inputPanel().candidateList() && ic->inputPanel().candidateList()!=list)) {
+            clearEnglish(ic,s);
+            return;
+        }
+        if(k.isModifier()) return;
+        if(k.isLAZ() || k.isUAZ()) {
+            // Once a word exceeds our dictionary limit, ignore the rest
+            // until a boundary, rather than matching the middle of a word.
+            if(s.prefix.size()>=21) return;
+            s.prefix+=char(k.sym());
+            showEnglish(ic,s);
+        } else if(k.check(FcitxKey_BackSpace) && !s.prefix.empty()) {
+            if(s.prefix.size()>=21) return;
+            s.prefix.pop_back();
+            showEnglish(ic,s);
+        } else if(list && k.check(FcitxKey_Tab)) {
+            event.filterAndAccept();
+            list->candidate(std::max(0,list->cursorIndex())).select(ic);
+        } else if(list && (k.check(FcitxKey_Down) || k.check(FcitxKey_Up))) {
+            event.filterAndAccept();
+            auto cursor=list->toCursorMovable();
+            if(k.check(FcitxKey_Down)) cursor->nextCandidate();
+            else cursor->prevCandidate();
+            ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+        } else {
+            if(list && k.check(FcitxKey_Escape)) event.filterAndAccept();
+            clearEnglish(ic,s);
+        }
+    }
+    void watchEnglish(Instance *instance) {
+        watchers.push_back(instance->watchEvent(EventType::InputContextKeyEvent,
+            EventWatcherPhase::PreInputMethod,[this,instance](Event &event) {
+                auto &key=static_cast<KeyEvent &>(event);
+                if (instance->inputMethod(key.inputContext()) != "keyboard-us") return;
+                const auto &group = instance->inputMethodManager().currentGroup();
+                if (group.defaultInputMethod() == "lianpin") englishKey(key);
+            }));
+        for(auto type:{EventType::InputContextFocusOut,EventType::InputContextReset,
+                       EventType::InputContextCapabilityChanged,
+                       EventType::InputContextInputMethodDeactivated}) {
+            watchers.push_back(instance->watchEvent(type,EventWatcherPhase::PreInputMethod,
+                [this](Event &event) {
+                    auto ic=static_cast<InputContextEvent &>(event).inputContext();
+                    clearEnglish(ic,*ic->propertyFor(&states));
+                }));
+        }
+    }
+
     void punctuate(InputContext *ic, const std::string &mark) {
         auto &s = *ic->propertyFor(&states);
         if (!s.empty() && !s.py.selectedLength()) {
@@ -249,6 +351,7 @@ public:
             [this](EventSourceTime *, uint64_t) { save(); return true; });
         saveTimer->setEnabled(false);
         instance->inputContextManager().registerProperty("lianpin-state",&states);
+        watchEnglish(instance);
     }
     ~Lianpin() override { save(); }
     void save() override { lexicon->save(); }
