@@ -99,6 +99,39 @@ assert cands==first
 key(0xff1b)
 assert not cands
 assert not key('c',4)
+# Switching with a pending composition commits its literal text exactly once.
+for raw in ('nihao', 'hello', 'MuJoCo', 'ros2', "xi'an"):
+    before=len(commits)
+    typeword(raw)
+    shift()
+    assert str(ctrl.CurrentInputMethod())=='keyboard-us'
+    assert commits[before:]==[raw], (raw,commits[before:])
+    assert not cands
+    shift()
+    assert str(ctrl.CurrentInputMethod())=='lianpin'
+    assert commits[before:]==[raw] and not cands
+expect('nihao','你好')
+before=len(commits)
+shift()
+shift()
+assert len(commits)==before and not cands
+typeword('abc')
+ic.Reset()
+shift()
+assert commits[before:]==[]
+shift()
+typeword('hellox')
+key(0xff08)
+shift()
+assert commits[before:]==['hello']
+shift()
+before=len(commits)
+key(0xffe1)
+key('A',1)
+key(0xffe1,1,True)
+assert str(ctrl.CurrentInputMethod())=='lianpin' and len(commits)==before
+key(0xff0d)
+assert commits[before:]==['A']
 shift()
 assert str(ctrl.CurrentInputMethod())=='keyboard-us'
 assert not key('a')

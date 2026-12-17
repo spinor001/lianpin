@@ -371,6 +371,20 @@ public:
     void activate(const InputMethodEntry &, InputContextEvent &) override {
         lexicon->refreshPhrases();
     }
+    void deactivate(const InputMethodEntry &entry, InputContextEvent &e) override {
+        auto *ic = e.inputContext();
+        auto &s = *ic->propertyFor(&states);
+        // Fcitx distinguishes a trigger tap from Shift used in a chord.
+        // Commit before the default reset discards the preedit.
+        if (e.type() == EventType::InputContextSwitchInputMethod &&
+            ic->hasFocus() && !sensitive(ic) && !s.empty()) {
+            const auto reason = static_cast<InputContextSwitchInputMethodEvent &>(e).reason();
+            if (reason == InputMethodSwitchedReason::Trigger ||
+                reason == InputMethodSwitchedReason::AltTrigger)
+                ic->commitString(s.verbatim());
+        }
+        reset(entry, e);
+    }
     void reset(const InputMethodEntry &, InputContextEvent &e) override {
         auto ic=e.inputContext();
         ic->propertyFor(&states)->clear();
