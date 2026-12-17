@@ -193,7 +193,7 @@ class Lianpin : public InputMethodEngine {
                 });
             };
             const auto suggestions = s.py.selectedLength() ? lianpin::Suggestions{}
-                                                            : lexicon->suggest(s.raw());
+                                                            : lexicon->suggest(s.raw(), s.py);
             for (const auto &word : suggestions.preferred) direct(word, true);
             if (!s.literal.empty()) direct(s.raw(), false);
             const auto &native = s.py.candidates();
@@ -226,7 +226,7 @@ class Lianpin : public InputMethodEngine {
     void punctuate(InputContext *ic, const std::string &mark) {
         auto &s = *ic->propertyFor(&states);
         if (!s.empty() && !s.py.selectedLength()) {
-            auto options = lexicon->suggest(s.raw());
+            auto options = lexicon->suggest(s.raw(), s.py);
             if (!options.preferred.empty()) {
                 commit(ic, options.preferred.front(), {}, true, mark);
                 return;

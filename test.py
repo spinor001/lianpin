@@ -101,6 +101,38 @@ if sys.argv[1:] == ['first']:
         assert cands[:1] == [text], (code, text, cands[:3])
         key(0xff1b)
     print('Checked', len(entries), 'technical terms, aliases and shortcuts')
+    # Test actual keystrokes, including spelling errors across the two languages.
+    for spelling, expected in [
+        ('zhegeshurufanengwindwos','这个输入法能Windows'),
+        ('zhegeshurufanengwindwosma','这个输入法能Windows吗'),
+        ('woxiangwenwnekanzhegshurufanengbunyongzaiwindows',
+         '我想问问看这个输入法能不能用在Windows'),
+        ('woxiangwenwnekanzhegshurufanengbunyongzaiwindwosshangma',
+         '我想问问看这个输入法能不能用在Windows上吗'),
+        ('zhegeshurufanengzaiwindowsshangyongma','这个输入法能在Windows上用吗'),
+        ('nihoawindwos','你好Windows'), ('woyongpyhtonxiedaima','我用Python写代码'),
+        ('zaiWindows11shangyongPython','在Windows 11上用Python'),
+        ('wozaiwindwosshang','我在Windows上'), ('windwos11','Windows 11'),
+        ("wo'yong'windows'kaifa",'我用Windows开发'),
+        ('shiyongsshlianjie','使用SSH链接'), ('woyongABCceshi','我用ABC测试'),
+        ('women','我们'), ('womenjintianqushanghai','我们今天去上海'),
+    ]:
+        expect(spelling,expected)
+    if Path('/usr/share/fcitx5/spell/en_dict.fscd').is_file():
+        expect('wodecomputer','我的computer')
+        expect('wodecomptuer','我的computer')
+        expect('nihaohello','你好hello')
+    typeword('zhegeshurufanengwindwosma')
+    key('?',1)
+    assert commits[-1]=='这个输入法能Windows吗？', commits[-1]
+    typeword('windwos')
+    key(0xff0d)
+    assert commits[-1]=='windwos'
+    typeword('windows11')
+    key(0xff08)
+    key(0xff08)
+    assert cands[:1]==['Windows']
+    key(0xff1b)
     for spelling, expected in [
         ('lunzujiqiren','轮足机器人'), ('qianghuaxuexi','强化学习'),
         ('yundongkongzhi','运动控制'), ('jiqirenfangzhen','机器人仿真'),
@@ -156,7 +188,7 @@ if sys.argv[1:] == ['first']:
     assert (history.stat().st_mode & 0o077) == 0
     saved=history.read_text()
     assert 'fangzhen\t方针\t2' in saved and 'nihoa\t你好\t2' in saved
-    assert all(s not in saved for s in ('私人短语','备用词','修改后','hello','ROS2'))
+    assert all(s not in saved for s in ('私人短语','备用词','修改后','hello','ROS2','windwos','Windows','computer'))
 ic.FocusOut()
 ic.DestroyIC()
 print('PASS')

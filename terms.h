@@ -8,6 +8,9 @@ struct Term {
 
 // Explicit syllables also allow libime to use these words inside sentences.
 inline constexpr Term technical[] = {
+    {"xie'dai'ma", "写代码"}, {"zhong'ying'wen'hun'shu", "中英文混输"},
+    {"pin'yin'shu'ru'fa", "拼音输入法"}, {"ti'jiao'dai'ma", "提交代码"},
+    {"zi'dong'jiu'cuo", "自动纠错"}, {"zi'dong'shi'bie", "自动识别"},
     {"lun'zu", "轮足"}, {"lun'zu'ji'qi'ren", "轮足机器人"},
     {"si'zu'ji'qi'ren", "四足机器人"}, {"ren'xing'ji'qi'ren", "人形机器人"},
     {"ji'qi'gou", "机器狗"}, {"ji'qi'ren'fang'zhen", "机器人仿真"},
@@ -50,6 +53,16 @@ inline constexpr Term technical[] = {
 
 // These tokens can be embedded in Chinese input without switching modes.
 inline constexpr Term latin[] = {
+    {"windows", "Windows"}, {"windows10", "Windows 10"}, {"windows11", "Windows 11"},
+    {"win10", "Win10"}, {"win11", "Win11"}, {"macos", "macOS"}, {"ios", "iOS"},
+    {"android", "Android"}, {"microsoft", "Microsoft"}, {"wsl", "WSL"}, {"wsl2", "WSL2"},
+    {"chatgpt", "ChatGPT"}, {"openai", "OpenAI"}, {"codex", "Codex"},
+    {"copilot", "Copilot"}, {"wechat", "WeChat"}, {"google", "Google"},
+    {"chrome", "Chrome"}, {"firefox", "Firefox"}, {"gitlab", "GitLab"},
+    {"excel", "Excel"}, {"word", "Word"}, {"office", "Office"}, {"pdf", "PDF"},
+    {"javascript", "JavaScript"}, {"typescript", "TypeScript"}, {"java", "Java"},
+    {"matlab", "MATLAB"}, {"simulink", "Simulink"}, {"canbus", "CAN bus"},
+    {"wifi", "WiFi"}, {"bluetooth", "Bluetooth"}, {"usb", "USB"},
     {"ros2", "ROS2"}, {"ros1", "ROS1"}, {"ros", "ROS"},
     {"mujoco", "MuJoCo"}, {"isaacgym", "Isaac Gym"}, {"isaacsim", "Isaac Sim"},
     {"isaaclab", "Isaac Lab"}, {"leggedgym", "legged_gym"}, {"rslrl", "rsl_rl"},

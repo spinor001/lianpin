@@ -61,7 +61,7 @@ systemctl --user disable --now lianpin-dictionary.timer
 
 词频文件 `~/.local/share/lianpin/frequency.tsv` 仅当前用户可读写，按拼写、确认的中文词句和次数以明文保存。只学习纯小写字母拼写对应的纯中文结果，最多 16 个汉字。回车原样输入、个人短语和带英文或数字的候选不写入词频。应用标记为密码或敏感的输入框会跳过联拼处理。每周更新的扩展词库与个人数据分开保存。
 
-长度在 4 到 24 个字母之间的拼写可以尝试一次相邻字母颠倒、邻键误触、漏字母或多字母纠错。联拼在系统词库和内置专业词中查找近似拼写，在候选栏提示，按对应数字选择。已有准确匹配时优先保留原词。
+普通拼音词的纠错候选会尝试一次相邻换位、邻键误触、多打或漏打，适用于 4 到 24 个字母。连续输入较长拼音时，联拼还会检查不完整音节，尝试纠正局部换位。只有语言模型认为新拼法明显更合理时，才会把修正结果放到首位。
 
 | 在中文模式输入 | 候选示例 |
 | --- | --- |
@@ -71,8 +71,17 @@ systemctl --user disable --now lianpin-dictionary.timer
 | `ros2`、`mujoco`、`isaacgym`、`cpp` | ROS2、MuJoCo、Isaac Gym、C++ |
 | `shiyongros2jinxingfangzhen` | 使用ROS2进行仿真 |
 | `zaimujocozuofangzhen` | 在MuJoCo做仿真 |
+| `zhegeshurufazhichiwindwosma` | 这个输入法支持Windows吗 |
+| `woxiangwenwnekanzhegshurufanengbunyongzaiwindows` | 我想问问看这个输入法能不能用在Windows |
+| `woyongpyhtonxiedaima` | 我用Python写代码 |
+| `zaiwindows11shangyongpython` | 在Windows 11上用Python |
+| `wodecomptuer` | 我的computer（需 Fcitx 英文词库） |
 
-混输识别 [terms.h](terms.h) 中列出的英文名称。拼音部分使用小写字母，英文名可保留大小写。数字接在已知名称或短语编码中时会继续输入，例如 `ros2`。其他时候按数字选词。按空格确认首选，按回车原样提交。
+在联拼中文模式下连续键入小写拼音和英文，按空格确认首选。按回车可以原样提交当前输入串。数字或加号可以接在已知名称或短语编码中，例如 `ros2`、`windows11`、`C++`。因此在 `windows` 后按 1 会继续输入版本号，选第一项请按空格。
+
+联拼结合拼音音节、[内置技术名称](terms.h) 和本地 Fcitx 英文词典 `/usr/share/fcitx5/spell/en_dict.fscd` 判断分界。常用英文词可纠正一次相邻换位，较长的技术名称还可纠正部分漏字母、重复和邻键误触。若英文词典不可用，联拼尝试读取 `/usr/share/dict/american-english`，两个文件都缺失时仍可识别内置名称。整个过程不联网。
+
+英文与完整拼音重合时通常优先中文，例如 `women` 会出“我们”。陌生名称可保留大写开头或用英文单引号分隔，例如 `woyongMyTool'kaifa`。混输只作用于通过联拼键入、尚未确认的文字，不会修改已提交或粘贴的文字。
 
 ## 个人短语
 

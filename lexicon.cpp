@@ -45,6 +45,7 @@ bool endsWith(std::string_view text, std::string_view suffix) {
 } // namespace
 
 Lexicon::Lexicon(libime::PinyinIME &ime) : ime_(ime) {
+    initMixed();
     // Index system words once. Each edit is then just one hash lookup, without
     // repeatedly running the sentence decoder for hundreds of possible typos.
     std::stringstream dictionary;
@@ -149,7 +150,16 @@ Words Lexicon::favorites(const std::string &code) const {
     return choices;
 }
 
-std::string Lexicon::correct(const std::string &raw) const {
+std::string_view Lexicon::neighbors(char letter) {
+    // Horizontal and diagonal neighbors on a QWERTY keyboard, in a-z order.
+    static constexpr std::string_view nearby[] = {
+        "qwsz","vghn","xdfv","serfcx","wsdr","drtgvc","ftyhbv","gyujnb","ujko",
+        "huikmn","jiolm","kop","njk","bhjm","iklp","ol","wa","edft","awedxz",
+        "rfgy","yhji","cfgb","qase","zsdc","tghu","asx"};
+    return nearby[letter-'a'];
+}
+
+std::string Lexicon::correct(const std::string &raw, std::string *spelling) const {
     if (raw.size() < 4 || raw.size() > 24 || spellings_.count(raw) ||
         raw.find_first_not_of(letters) != std::string::npos) return {};
     float best = -1000;
@@ -161,13 +171,9 @@ std::string Lexicon::correct(const std::string &raw) const {
         if (score > best) {
             best = score;
             result = it->second.word;
+            if (spelling) *spelling = code;
         }
     };
-    // Horizontal and diagonal neighbors on a QWERTY keyboard, in a-z order.
-    static constexpr std::string_view nearby[] = {
-        "qwsz","vghn","xdfv","serfcx","wsdr","drtgvc","ftyhbv","gyujnb","ujko",
-        "huikmn","jiolm","kop","njk","bhjm","iklp","ol","wa","edft","awedxz",
-        "rfgy","yhji","cfgb","qase","zsdc","tghu","asx"};
     for (size_t i = 0; i <= raw.size(); ++i) {
         auto edit = raw;
         edit.insert(i, 1, 'a');
@@ -180,7 +186,7 @@ std::string Lexicon::correct(const std::string &raw) const {
         edit.erase(i, 1);
         consider(edit, i && raw[i] == raw[i-1] ? 2.0f : 0.0f);
         edit = raw;
-        for (char c : nearby[raw[i]-'a']) {
+        for (char c : neighbors(raw[i])) {
             edit[i] = c;
             consider(edit, 0.7f);
         }
@@ -198,75 +204,12 @@ bool Lexicon::acceptsSuffix(const std::string &raw, char next) const {
     auto code = normalized(raw) + next;
     auto it = phrases_.lower_bound(code);
     if (it != phrases_.end() && startsWith(it->first, code)) return true;
-    for (const auto &term : latin) {
-        std::string_view token(term.code);
-        auto at = token.find(next);
-        if (at != token.npos && code.size() >= at+1 &&
-            std::string_view(code).substr(code.size()-at-1) == token.substr(0, at+1))
-            return true;
-    }
-    return next == '+' && code.size() >= 3 && code.compare(code.size()-3,3,"c++")==0;
+    for (size_t n=2; n<=20 && n<=code.size(); ++n)
+        if (suffixes_.count(code.substr(code.size()-n))) return true;
+    return false;
 }
 
-std::string Lexicon::chinese(const std::string &input, bool mixedContext) const {
-    if (input.empty() || input.find_first_not_of(letters) != std::string::npos)
-        return input;
-    if (auto words = favorites(input); !words.empty()) return words.front();
-    if (auto it = technical_.find(input); it != technical_.end()) return it->second;
-    libime::PinyinContext part(&ime_);
-    if (!part.type(input) || part.candidates().empty()) return input;
-    auto result = part.sentence();
-    // Inside a mixed technical expression (e.g. ROS2 中的仿真) use the
-    // technical reading, without changing ordinary sentences like 工作方针.
-    if (endsWith(input, "fangzhen") && endsWith(result, "方针") &&
-        (mixedContext || endsWith(result, "做方针") || endsWith(result, "进行方针")))
-        result.replace(result.size() - std::string_view("方针").size(), std::string::npos, "仿真");
-    return result;
-}
-
-std::string Lexicon::mixed(const std::string &raw) const {
-    if (raw.find('\'') != std::string::npos) return {};
-    const auto code = normalized(raw);
-    // A complete technical name can also be valid pinyin (cuda / 粗大).
-    for (const auto &term : latin)
-        if (code == term.code) return term.text;
-    // Resolve overlapping tokens longest first: zai + mujoco contains "imu".
-    // Avoid splitting genuine pinyin words such as "jimu" around an acronym.
-    if (raw == code && spellings_.count(code)) return {};
-    struct Token { size_t pos, len; const char *text; };
-    std::vector<Token> tokens;
-    for (const auto &term : latin) {
-        const std::string_view token(term.code);
-        for (auto i = code.find(token); i != code.npos; i = code.find(token, i + 1)) {
-            if (token == "imu" && i > 0 && raw[i] == 'i' &&
-                std::string_view("bpmdtljqxzcsr").find(code[i-1]) != code.npos) continue;
-            tokens.push_back({i, token.size(), term.text});
-        }
-    }
-    if (tokens.empty()) return {};
-    std::stable_sort(tokens.begin(), tokens.end(),
-                     [](auto a, auto b) { return a.len > b.len; });
-    std::map<size_t,Token> selected;
-    for (auto token : tokens) {
-        auto next = selected.lower_bound(token.pos);
-        if (next != selected.end() && next->first < token.pos + token.len) continue;
-        if (next != selected.begin()) {
-            auto prev = std::prev(next)->second;
-            if (prev.pos + prev.len > token.pos) continue;
-        }
-        selected.emplace(token.pos, token);
-    }
-    std::string output;
-    size_t start = 0;
-    for (auto &[i, token] : selected) {
-        output += chinese(raw.substr(start, i - start), true);
-        output += token.text;
-        start = i + token.len;
-    }
-    return output + chinese(raw.substr(start), true);
-}
-
-Suggestions Lexicon::suggest(const std::string &raw) const {
+Suggestions Lexicon::suggest(const std::string &raw, const libime::PinyinContext &context) const {
     Suggestions out;
     if (auto it = phrases_.find(normalized(raw)); it != phrases_.end())
         out.preferred = it->second;
@@ -276,6 +219,10 @@ Suggestions Lexicon::suggest(const std::string &raw) const {
     if (auto text = mixed(raw); !text.empty()) out.preferred.push_back(text);
     else if (out.preferred.empty() && (endsWith(raw, "zuofangzhen") || endsWith(raw, "jinxingfangzhen")))
         out.preferred.push_back(chinese(raw, false));
+    else if (out.preferred.empty() && raw.size() >= 9 && raw.find_first_not_of(letters) == std::string::npos) {
+        auto repaired = repairPinyin(raw, context, false);
+        if (!repaired.empty()) out.preferred.push_back(repaired);
+    }
     if (out.preferred.empty()) out.correction = correct(raw);
     return out;
 }
