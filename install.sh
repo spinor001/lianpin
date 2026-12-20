@@ -32,9 +32,9 @@ install -m600 profile "$cfg/profile"
 if [[ ${1-} == --keep-pinyin ]]; then
     # Keep Shift as an English/Chinese toggle. Ctrl+Shift still cycles engines.
     sed -i '/^\[GroupOrder\]/i [Groups/0/Items/2]\nName=pinyin\nLayout=\n' "$cfg/profile"
-    sed -i 's/^EnumerateWithTriggerKeys=True/EnumerateWithTriggerKeys=False/' "$cfg/config"
+    sed -i -E 's/^# \[Hotkey\]$/[Hotkey]/;s/^(# )?EnumerateWithTriggerKeys=True/EnumerateWithTriggerKeys=False/' "$cfg/config"
 fi
-sed -i 's/^ActiveByDefault=False/ActiveByDefault=True/' "$cfg/config"
+sed -i -E 's/^# \[Behavior\]$/[Behavior]/;s/^(# )?ActiveByDefault=False/ActiveByDefault=True/' "$cfg/config"
 fcitx5 -rd </dev/null >/dev/null 2>&1
 sleep 1
 fcitx5-remote -m lianpin | grep -x lianpin

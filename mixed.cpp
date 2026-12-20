@@ -313,6 +313,7 @@ std::string Lexicon::mixed(const std::string &raw) const {
                 {"shang","上"}, {"zhong","中"}, {"xia","下"}};
             static const std::map<std::string,std::string> actions{
                 {"ma","吗"}, {"yong","用"}, {"biancheng","编程"},
+                {"yongma","用吗"}, {"fangzhen","仿真"}, {"lianjie","链接"},
                 {"tijiao","提交"}, {"xiedaima","写代码"}};
             for (const auto &[code,word] : forms) {
                 if (gap.compare(0,code.size(),code)) continue;

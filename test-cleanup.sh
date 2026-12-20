@@ -20,7 +20,7 @@ if (fixture='Remv ibus [1]'; check_plan) >/dev/null 2>&1; then exit 1; fi
 echo 'Cleanup plan tests PASS'
 
 # Substitute both the home directory and every desktop/package operation.
-if [[ $EUID != 0 && $(. /etc/os-release; echo "$ID-$VERSION_ID") == ubuntu-22.04 ]]; then
+if [[ $EUID != 0 && $(. /etc/os-release; echo "$ID-$VERSION_ID") =~ ^ubuntu-(22[.]04|26[.]10)$ ]]; then
     sandbox=$(mktemp -d)
     export HOME=$sandbox
     state="$sandbox/state"

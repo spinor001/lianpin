@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Ubuntu 22.04 / GNOME / Fcitx5. Run from the desktop as the login user.
+# Ubuntu 22.04 or 26.10 / GNOME / Fcitx5. Run from the desktop as the login user.
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 targets=(ibus ibus-libpinyin ibus-table-wubi ibus-table fcitx5-chinese-addons
          fcitx5-pinyin fcitx5-table fcitx5-module-pinyinhelper)
+if [[ $(. /etc/os-release; echo "$ID-$VERSION_ID") == ubuntu-26.10 ]]; then
+    targets+=(ibus-chewing ibus-m17n ibus-libpinyin-common ibus-table-cangjie
+              ibus-table-cangjie-big ibus-table-cangjie3 ibus-table-cangjie5
+              ibus-table-quick-classic fcitx5-module-cloudpinyin fcitx5-pinyin-gui)
+fi
 keep=(fcitx5 libime-data libime-data-language-model libimecore0 libimepinyin0)
 cfg="$HOME/.config/fcitx5/profile"
 icon="$HOME/.local/share/fcitx5/inputmethod/lianpin.conf"
@@ -38,8 +43,8 @@ main() {
     local mode=${1:---preview} backup pkg key
     local -a remove=()
     [[ $EUID != 0 ]] || die '请以桌面用户运行，不要给整个脚本加 sudo。'
-    [[ $(. /etc/os-release; echo "$ID-$VERSION_ID") == ubuntu-22.04 ]] ||
-        die '仅支持 Ubuntu 22.04。'
+    [[ $(. /etc/os-release; echo "$ID-$VERSION_ID")  =~ ^ubuntu-(22[.]04|26[.]10)$ ]] ||
+        die '仅支持 Ubuntu 22.04 和 26.10。'
     if [[ $mode == --restore && $# == 2 ]]; then
         [[ $2 =~ ^cleanup\.[a-zA-Z0-9]+$ ]] || die '请提供备份名称。'
         backup="$state/$2"

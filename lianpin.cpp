@@ -294,12 +294,16 @@ class Lianpin : public InputMethodEngine {
             // Once a word exceeds our dictionary limit, ignore the rest
             // until a boundary, rather than matching the middle of a word.
             if(s.prefix.size()>=21) return;
+            // Newer keyboard engines reset the candidate panel. Filter the
+            // event without accepting it so the application still gets the key.
             s.prefix+=char(k.sym());
             showEnglish(ic,s);
+            if (s.englishList.lock()) event.filter();
         } else if(k.check(FcitxKey_BackSpace) && !s.prefix.empty()) {
             if(s.prefix.size()>=21) return;
             s.prefix.pop_back();
             showEnglish(ic,s);
+            if (s.englishList.lock()) event.filter();
         } else if(list && k.check(FcitxKey_Tab)) {
             event.filterAndAccept();
             list->candidate(std::max(0,list->cursorIndex())).select(ic);

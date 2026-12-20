@@ -1,6 +1,12 @@
-# 联拼 · Ubuntu 22.04 中文输入法
+# 联拼 · Ubuntu 中文输入法
 
-适用于本机 x86_64、Fcitx 5.0.14 和 libime 1.0.11。联拼是独立输入法引擎，复用系统简体中文词库和离线语言模型。默认输入法组只包含联拼与美式英文键盘。安装联拼不会卸载其他软件。
+支持 x86_64 上的 Ubuntu 22.04（Fcitx 5.0.14、libime 1.0.11）和 Ubuntu 26.10（Fcitx 5.1.22、libime 1.1.15）。联拼是独立输入法引擎，复用系统简体中文词库和离线语言模型。默认输入法组只包含联拼与美式英文键盘。安装联拼不会卸载其他软件。
+
+## Ubuntu 26.10 桌面设置
+
+先启动 Fcitx 5，在配置工具中保存全局配置和输入法组，确保 `~/.config/fcitx5/config` 和 `profile` 已生成。按文末步骤编译和测试后再安装。安装器会识别新版配置中的注释默认值，启用联拼。保留原版拼音时，左 Shift 仍可切换中英文。
+
+GNOME Wayland 下如果尚未配置 Fcitx 5 自动启动，可将 `/usr/share/applications/org.fcitx.Fcitx5.desktop` 复制到 `~/.config/autostart/`。注销再登录后检查输入法。可选清理会影响所有用户，请先预览卸载清单。
 
 ## 本地学习和旧词库迁移
 
@@ -95,7 +101,7 @@ r2kz=ROS2 控制器
 
 ## 可选清理：仅保留联拼和英文键盘
 
-**只适用于 Ubuntu 22.04 GNOME 和美式键盘布局。** 先在仓库目录编译、测试、安装联拼，确认能打字和切换英文。以下命令都从仓库目录运行，使用当前桌面账户，不要给整个脚本加 sudo。
+**只适用于 Ubuntu 22.04 或 26.10 的 GNOME 桌面和美式键盘布局。** 先在仓库目录编译、测试、安装联拼，确认能打字和切换英文。以下命令都从仓库目录运行，使用当前桌面账户，不要给整个脚本加 sudo。
 
 1. 预览待卸载的软件包。默认只读，如果都已卸载会直接退出。
 
@@ -109,7 +115,7 @@ bash remove-other-imes.sh
 bash remove-other-imes.sh --apply
 ```
 
-脚本仅处理 IBus 主程序、IBus 拼音和码表、Fcitx5 原版拼音、码表及相关组件。完整清单位于 [脚本](remove-other-imes.sh) 的 targets 数组。若 APT 模拟结果包含清单外的变更，脚本会中止。不会执行 autoremove 或删除用户词库。
+脚本仅处理 IBus 主程序、IBus 拼音和码表、Fcitx5 原版拼音、码表及相关组件。26.10 还会处理注音、m17n、仓颉、速成和云拼音等组件。完整清单位于 [脚本](remove-other-imes.sh) 的 targets 数组。若 APT 模拟结果包含清单外的变更，脚本会中止。不会执行 autoremove 或删除用户词库。
 
 卸载软件包影响全机。脚本仅为当前账户重设 GNOME 输入源及 Fcitx5 输入法组，并重启输入法。其他账户如需 IBus，请跳过这一步。联拼依赖的框架、词库和语言模型会标为手动安装。
 
@@ -134,11 +140,11 @@ bash restore.sh
 
 ## 开发和测试
 
-本机编译使用系统 g++、Boost 头文件和 Ubuntu 开发包，开发包只解压到 build。测试用独立 D-Bus 会话，不会向正在使用的文档发送键盘事件。
+编译需要 g++、Boost 头文件和 curl。Ubuntu 26.10 的 Fcitx 和 libime 头文件需要 C++20。编译脚本将输入法开发包解压到 build。隔离测试需要 dbus-run-session、gdbus、python3-dbus 和 python3-gi。测试用独立 D-Bus 会话，不会向正在使用的文档发送键盘事件。
 
 ```bash
 bash compile.sh
 bash isolated.sh
 ```
 
-隔离测试会检查候选、短语重载、敏感输入和重启后的词频。看到 `PASS after Fcitx restart` 后，如需重新安装并保留备用拼音，可运行 `bash install.sh --keep-pinyin`。安装器会重设当前输入法组并重启 Fcitx5。插件位于 ~/.local/lib/lianpin/liblianpin.so，备份位于 ~/.local/state/lianpin/original/。固定联想词可编辑 lianpin.cpp 中的 common 表，重新编译、测试和安装后生效。
+隔离测试会检查候选、短语重载、敏感输入和重启后的词频。看到 `PASS after Fcitx restart` 后，如需重新安装并保留备用拼音，可运行 `bash install.sh --keep-pinyin`。如果已经卸载原版拼音，请使用 `bash install.sh`。安装器会重设当前输入法组并重启 Fcitx5。插件位于 ~/.local/lib/lianpin/liblianpin.so，备份位于 ~/.local/state/lianpin/original/。固定联想词可编辑 lianpin.cpp 中的 common 表，重新编译、测试和安装后生效。

@@ -60,6 +60,8 @@ Lexicon::Lexicon(libime::PinyinIME &ime) : ime_(ime) {
         if (it == spellings_.end() || score > it->second.score)
             spellings_[code] = {word, score};
     }
+    // Keep the common greeting ahead of homophones in the correction index.
+    spellings_["nihao"] = {"你好", -2.0f};
     const auto index = ime.dict()->dictSize();
     ime.dict()->addEmptyDict();
     for (const auto &term : technical) {
