@@ -32,6 +32,12 @@ assert rows == {("ceshi","册式"):1, ("ceshidaoru","测试导入"):2, ("?","成
 target = Path(os.environ["XDG_DATA_HOME"]) / "lianpin/imported.tsv"
 target.write_text("".join(f"{k}\t{w}\t{n}\n" for (k,w),n in rows.items()))
 PYTEST
+if [[ ${LIANPIN_TEST_PACK:-} == fixture ]]; then
+    echo "星屿联拼词库 xing'yu'lian'pin'ci'ku 0" > "$tmp/fixture.txt"
+    libime_pinyindict "$tmp/fixture.txt" "$XDG_DATA_HOME/lianpin/packs.dict"
+elif [[ -n ${LIANPIN_TEST_PACK:-} ]]; then
+    cp -- "$LIANPIN_TEST_PACK" "$XDG_DATA_HOME/lianpin/packs.dict"
+fi
 for stage in first restart; do
     fcitx5 -D --disable=all --enable=keyboard,dbus,dbusfrontend,lianpin >"build/test-$stage.log" 2>&1 &
     pid=$!

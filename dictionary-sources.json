@@ -1,0 +1,65 @@
+{
+  "wanxiang": {
+    "repo": "amzxyz/rime-wanxiang-data",
+    "commit": "20836e9d4fad502e2804e0a6b91c1072312b2bdc",
+    "files": {
+      "LICENSE": "4ea99c213c5c0c005ae4e80df8e52169d06896ec",
+      "LICENSE-SCOPE.md": "a85bf15a20f82325a2541190cc8339a1efe54c92",
+      "dicts/diming.dict.yaml": "512d69b891747c1b571da402d1533a8942245a78",
+      "dicts/duoyin.dict.yaml": "615e916e8ec2b4163594e9d6efa603ce43ec85d8",
+      "dicts/fangyan.dict.yaml": "14e0bf468b9e161fc3666edbd42c61f0a0273ae6",
+      "dicts/huaxue.dict.yaml": "6f7112683e1d983f914dbe02c0e55f0b96e1efc8",
+      "dicts/jichu.dict.yaml": "f05f4bf2146aba34e1ded1f0bc03be1cf29facb1",
+      "dicts/mingren.dict.yaml": "f42180be2e4ef37210548712e6649c2e7c49ec2f",
+      "dicts/shici.dict.yaml": "8f70395ed19cdbd885e5ef210aec739e962ef80e",
+      "dicts/wuzhong.dict.yaml": "d5c67ecffbd7ec71b4acc0458ffa3d8cee1d87c1",
+      "dicts/yaopin.dict.yaml": "3fffac18d03234448dbe586f3f63641fb72a5da1",
+      "dicts/yiren.dict.yaml": "3521961fa47b564456b696d365399bdccacfa0e7",
+      "dicts/yixue.dict.yaml": "e4699b5a25a72c5b23714ab7104f116c2f7ea5d2",
+      "dicts/zi.dict.yaml": "3a650055bd268a1a39b322c18d942c7ff22dba5b"
+    }
+  },
+  "thuocl": {
+    "repo": "thunlp/THUOCL",
+    "commit": "a30ce79d895d01ab5132a5c74c29703ff7efb4cc",
+    "files": {
+      "LICENSE": "968c114bb4e6b605b2e984833d89a3895d1ed2b7",
+      "data/THUOCL_IT.txt": "0209242c6f47eec97301656ce6fd8b8a091a4a8f",
+      "data/THUOCL_animal.txt": "f46cabb011bb3c06f0af5be6622c306da0021d5f",
+      "data/THUOCL_caijing.txt": "9dbd206ef6f740cdbe5015675c22298973878037",
+      "data/THUOCL_car.txt": "72b4340083038d6d86b88951b557291a2913a787",
+      "data/THUOCL_chengyu.txt": "44d91b3349753dc7f43b53e8cf64cda790c9ea22",
+      "data/THUOCL_diming.txt": "c854976734d6fd81d7370ddd2e59f0591671ccab",
+      "data/THUOCL_food.txt": "2551f910c56a0f3bb62366824371b191b45bf859",
+      "data/THUOCL_law.txt": "a18fa182de8257e919eb1094aa4c0064621c343e",
+      "data/THUOCL_lishimingren.txt": "abeb572f40406edd2ece2e81a5442a2f0ee48784",
+      "data/THUOCL_medical.txt": "5995f4143c9e6943a5b6d073261299049874666d"
+    }
+  },
+  "ice": {
+    "repo": "iDvel/rime-ice",
+    "commit": "1b6b7d8f02889df9a7fb17e6597bcb4b3835c8f9",
+    "files": {
+      "LICENSE": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "cn_dicts/base.dict.yaml": "b5b7f1ddf942c23424879fd1841867112debce2c",
+      "cn_dicts/ext.dict.yaml": "ac77e2465ba277780581928ffc6601baf89751ad"
+    }
+  },
+  "hot": {
+    "repo": "ASC8384/SogouPopularDict",
+    "commit": "1507b19c138967dab5408f83f022e04bd1b71761",
+    "files": {
+      "LICENSE": "36ec363d37f45a15a1389402b198e7edd9ec8bbd",
+      "data/luna_pinyin.sogoupopular.current.dict.yaml": "c76be057ae4e9e460bb6008b1815152a8069298a"
+    }
+  },
+  "area": {
+    "repo": "xiangyuecn/AreaCity-JsSpider-StatsGov",
+    "commit": "c6c6e35bea3066d674efe2cded189dc57a86e7d8",
+    "files": {
+      "LICENSE": "4fe0ab3d99522e49cffe50f10c8bb564a7afa165",
+      "src/采集到的数据/ok_data_level3.csv": "22df9ec71654b63edb90c1346c86b827f2bf2aa6",
+      "src/采集到的数据/ok_data_level4.csv": "5b4f023ac6a95da87212dd1c4f18a172c05b0d95"
+    }
+  }
+}

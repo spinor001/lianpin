@@ -8,6 +8,43 @@
 
 GNOME Wayland 下如果尚未配置 Fcitx 5 自动启动，可将 `/usr/share/applications/org.fcitx.Fcitx5.desktop` 复制到 `~/.config/autostart/`。注销再登录后检查输入法。可选清理会影响所有用户，请先预览卸载清单。
 
+## 可选中文扩展词库
+
+本版增加大语言模型、向量数据库、检索增强生成等内置技术词，不下载也可用。更大的词库由 `build_packs.py` 在本机构建，**不随仓库分发，不自动联网或安装定时任务**。已有安装先按文末步骤编译、测试并安装新版联拼插件，否则旧插件不会读取 `packs.dict`。
+
+使用桌面用户在仓库目录运行，需要 `libime-bin` 中的 `libime_pinyindict` 和系统 `/usr/share/libime/sc.dict`。默认组合另需 Python 的 `pypinyin`，推荐在项目虚拟环境运行；已有 uv 可直接用下面的命令：
+
+```bash
+# 标准：万象常用词、多音、人名、地名 + 清华 IT、成语、财经、法律
+uv run --no-project --with pypinyin==0.55.0 python build_packs.py --install
+# 或仅万象基础组合（只需 Python 3 标准库和 libime-bin）
+python3 build_packs.py --core-only --install
+```
+
+选择其中一条即可。结束当前输入后重启 Fcitx5 生效。省略 `--install` 则只生成 `build/packs/packs.dict`，不会改动桌面。`--install` 使用 `${XDG_DATA_HOME:-$HOME/.local/share}/lianpin/`，不会合并或覆盖个人记录。停用只需将该目录内的 `packs.dict` 移走并重启 Fcitx5。更新前可将原 `packs.dict`、`packs.json` 与 `packs-*-LICENSE*` 一起备份。
+
+| 参数 | 来源和内容 | 使用条件 |
+|---|---|---|
+| 默认包含 | [万象](https://github.com/amzxyz/rime-wanxiang-data) 单字、基础词、兼容读音、地名、名人和艺人 | 自行维护的原创数据 CC BY 4.0，遵守署名、许可链接和修改说明；不取上游代码 |
+| 默认包含，`--core-only` 跳过 | [THUOCL](https://github.com/thunlp/THUOCL) 四类词表，由 pypinyin 生成读音 | MIT，保留声明；自动读音可能有误 |
+| `--special` | 万象医学、药品、化学、物种、方言、诗词；启用 THUOCL 时还加医学、地名、历史名人、动物、汽车、食品 | 同上 |
+| `--ice` | [雾凇](https://github.com/iDvel/rime-ice) base、ext | GPL-3.0；需另核第三方词表权利 |
+| `--area 3` 或 `--area 4` | [AreaCity](https://github.com/xiangyuecn/AreaCity-JsSpider-StatsGov) 省市区县或扩至乡镇街道 | 项目 MIT 不替代各数据源许可 |
+| `--hot pinned` 或 `--hot latest` | [搜狗流行新词转换项目](https://github.com/ASC8384/SogouPopularDict) 当前版，固定快照或手动取最新 | 工具 MIT 不等于源数据授权 |
+
+**在确认有权使用相应数据后**，可组合选项。例如，在不安装的情况下测试所有来源：
+
+```bash
+uv run --no-project --with pypinyin==0.55.0 python build_packs.py --special --ice --area 4 --hot pinned
+LIANPIN_TEST_PACK=build/packs/packs.dict bash isolated.sh
+```
+
+要启用该组合，在构建命令末追加 `--install`。每次重新生成的是所选组合的**完整替换**，更新热词时请保留其他参数，改用 `--hot latest`；不累积历史热词。请勿将未核清权利的数据包作为产品附件分发。
+
+- [来源清单](dictionary-sources.json) 固定 GitHub 提交及 Git blob 编号。首次仅取所选数据及许可至 `build/sources/`；缓存齐全可加 `--offline`（不能和 `--hot latest` 同用）。`--offline` 只约束构建脚本，uv 首次获取 Python 依赖另需联网。更新主词表需复核新版许可并同步修改清单。生成的 `packs.json` 记录具体上游版本、文件、转换方式及二进制摘要。
+- 只接收 1–16 个汉字且音节受本机 libime 支持的行，保留不同读音，排除系统已有的同词同音。分文件限额和对数调权，同一词音取最大权重，不累加到个人使用次数。使用 libime 完整匹配子词典，不扩展句内分词；个人短语和已学习候选仍按原规则提前。构建、回读通过后才原子替换二进制，未安装或加载报错时继续使用原词库。
+- 在 Ubuntu 22.04 上使用该快照：标准组合约 34.3 万条、11.1 MiB，五来源加专项组合约 61.2 万条、20.5 MiB。实际数量取决于系统词典、工具和所选来源。测试转换可运行 `python3 -m unittest test_packs`；编译插件后可用 `LIANPIN_TEST_PACK=fixture bash isolated.sh` 验证独立词包加载。
+
 ## 本地学习和旧词库迁移
 
 联拼直接使用系统 libime 词库、本地语言模型和个人记忆。无需另外下载扩展词库。若曾安装旧版本的每周更新任务，升级前运行 `systemctl --user disable --now lianpin-dictionary.timer` 停止更新。新版不再加载旧的 `extra.dict`。

@@ -8,6 +8,11 @@ struct Term {
 
 // Explicit syllables also allow libime to use these words inside sentences.
 inline constexpr Term technical[] = {
+    {"da'yu'yan'mo'xing", "大语言模型"}, {"zhi'neng'ti", "智能体"},
+    {"shang'xia'wen'chuang'kou", "上下文窗口"}, {"xiang'liang'shu'ju'ku", "向量数据库"},
+    {"jian'suo'zeng'qiang'sheng'cheng", "检索增强生成"}, {"ti'shi'ci", "提示词"},
+    {"duo'mo'tai", "多模态"}, {"rong'qi'hua", "容器化"}, {"wei'fu'wu", "微服务"},
+    {"dai'ma'bu'quan", "代码补全"}, {"chi'xu'ji'cheng", "持续集成"},
     {"xie'dai'ma", "写代码"}, {"zhong'ying'wen'hun'shu", "中英文混输"},
     {"pin'yin'shu'ru'fa", "拼音输入法"}, {"ti'jiao'dai'ma", "提交代码"},
     {"zi'dong'jiu'cuo", "自动纠错"}, {"zi'dong'shi'bie", "自动识别"},
