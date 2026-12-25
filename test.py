@@ -66,6 +66,16 @@ if sys.argv[1:] == ['restart']:
     ic.DestroyIC()
     print('PASS after Fcitx restart')
     sys.exit()
+if os.getenv('LIANPIN_TEST_PACK') == 'fixture':
+    typeword('xingyulianpinciku')
+    assert '星屿联拼词库' in cands, cands
+    key(0xff1b)
+elif os.getenv('LIANPIN_TEST_PACK'):
+    for code, text in [('dashuju', '大数据'), ('liangzijiuchan', '量子纠缠'),
+                       ('kaiyuanxiangmu', '开源项目'), ('tiduxiajiang', '梯度下降')]:
+        typeword(code)
+        assert text in cands, (code, text, cands)
+        key(0xff1b)
 expect('nihao','你好','世界')
 key('1')
 assert commits[-1]=='世界'

@@ -12,6 +12,8 @@
 #include <fcitx/candidatelist.h>
 #include <fcitx-utils/standardpath.h>
 #include <fcitx-utils/event.h>
+#include <fcitx-utils/log.h>
+#include <filesystem>
 #include <libime/pinyin/pinyinime.h>
 #include <libime/pinyin/pinyincontext.h>
 #include <libime/core/prediction.h>
@@ -356,6 +358,22 @@ class Lianpin : public InputMethodEngine {
         if (!s.py.candidates().empty()) chooseNative(ic, 0, mark);
         else commit(ic, s.verbatim(), {}, false, mark);
     }
+    void loadPacks() {
+        const auto path = StandardPath::global().userDirectory(StandardPath::Type::Data)
+                          + "/lianpin/packs.dict";
+        std::error_code error;
+        if (!std::filesystem::exists(path, error)) return;
+        const auto index = ime.dict()->dictSize();
+        ime.dict()->addEmptyDict();
+        try {
+            // Do not feed optional long-tail words into sentence segmentation.
+            ime.dict()->load(index, path.c_str(), PinyinDictFormat::Binary);
+            ime.dict()->setFlags(index, PinyinDictFlag::FullMatch);
+        } catch (const std::exception &e) {
+            ime.dict()->removeFrom(index);
+            FCITX_WARN() << "Lianpin: ignoring optional packs.dict: " << e.what();
+        }
+    }
 public:
     explicit Lianpin(Instance *instance) {
         ime.dict()->load(0,"/usr/share/libime/sc.dict",PinyinDictFormat::Binary);
@@ -364,6 +382,7 @@ public:
         ime.setNBest(3);
         next.setUserLanguageModel(ime.model());
         lexicon = std::make_unique<lianpin::Lexicon>(ime);
+        loadPacks();
         saveTimer = instance->eventLoop().addTimeEvent(CLOCK_MONOTONIC, 0, 0,
             [this](EventSourceTime *, uint64_t) { save(); return true; });
         saveTimer->setEnabled(false);
